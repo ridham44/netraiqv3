@@ -317,6 +317,8 @@ def patch_js(js):
     js = one(js, "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},",
                  "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},"
                  "{href:`/depts`,label:`depts`,hint:`deptsHint`,icon:`grid`},{href:`/deptreport`,label:`deptReport`,hint:`deptReportHint`,icon:`file`},")
+    # 19) camera video: do not draw the counting line over it (still counts; Edit line shows and changes it)
+    js = one(js, "n&&e.count_lines.length>0&&w.jsx(`svg`,{viewBox:", "!1&&n&&e.count_lines.length>0&&w.jsx(`svg`,{viewBox:")
     # 18) sidebar: hide In / Out, People counter and Camera analysis (pages stay; the line editor lives under /counter)
     js = one(js, "{href:`/live`,label:`liveAnalysis`,hint:`liveAnalysisHint`,icon:`activity`},{href:`/counter`,label:`counter`,hint:`counterHint`,icon:`door`},", "")
     js = one(js, "t.startsWith(`/camsel`)?w.jsx(tn,{}):",
