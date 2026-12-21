@@ -221,7 +221,7 @@ def patch_js(js):
         "[selDep,setSelDep]=r.useState(null),[io]=d(`/api/inout`,5e3),[DP]=d(`/api/departments`,5e3),deps=DP?.departments??[],"
         "dep=(x=>x&&deps.some(q=>q.id===x)?x:null)(selDep??io?.dept),depCams=Object.entries(DP?.cams??{}).filter(([,v])=>v.dept_id===dep);"
         "let[list]=d(`/api/camview`,1e4),cams=list?.cameras??[],ok=x=>x&&cams.some(c=>c.id===x),"
-        "inId=(x=>ok(x)?x:null)(depCams.find(([,v])=>v.door!==`out`)?.[0]),outId=(x=>ok(x)?x:null)(depCams.find(([,v])=>v.door===`out`)?.[0]),day=wt(new Date),"
+        "inId=(x=>ok(x)?x:null)(depCams.find(([,v])=>v.door===`in`)?.[0]),outId=(x=>ok(x)?x:null)(depCams.find(([,v])=>v.door===`out`)?.[0]),day=wt(new Date),"
         "[fi,mi]=d(`/api/camview?cam=${inId??``}&day=${day}&dir=in`,2e3),[fo,mo]=d(`/api/camview?cam=${outId??``}&day=${day}&dir=out`,2e3),[h]=d(`/api/live`,1e3),"
         "[g,_]=r.useState([]),S=()=>l(`/api/staff`).then(e=>e&&_(e.staff.sort((a,b)=>a.name.localeCompare(b.name))));r.useEffect(()=>{S()},[]);"
         "let[v,y]=r.useState(null),[flt,setFlt]=r.useState(`all`),"
@@ -262,13 +262,13 @@ def patch_js(js):
     js = one(js, "function nn({cams:e,current:t,onPick:n,tx:i}){",
         # dropdowns under each camera on All cameras
         "function NqCamDept({cam:c}){let t=fe(),[D,R]=d(`/api/departments`,1e4),id=c.id??c.key,cur=D?.cams?.[id]??{},"
-        "set=async(k,v)=>{let n={dept_id:cur.dept_id??null,door:cur.door??`in`,[k]:v||null};let res=await u(`POST`,`/api/camera-dept`,{cam:id,...n});"
+        "set=async(k,v)=>{let n={dept_id:cur.dept_id??null,door:cur.door??null,[k]:v&&v!==`none`?v:null};let res=await u(`POST`,`/api/camera-dept`,{cam:id,...n});"
         "res.ok?(t(`success`,n.dept_id?`Saved. The AI restarts on this camera (about 10 s).`:`Department removed`),R()):t(`error`,res.data.error??`Error`)};"
         "return w.jsxs(`div`,{className:`grid grid-cols-2 gap-2 border-t border-line px-4 py-3`,children:["
         "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id??``,onChange:x=>set(`dept_id`,x.target.value),\"aria-label\":`Department`,children:["
         "w.jsx(`option`,{value:``,children:`No department`}),(D?.departments??[]).map(x=>w.jsx(`option`,{value:x.id,children:x.name},x.id))]}),"
-        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.door===`out`?`out`:`in`,disabled:!cur.dept_id,onChange:x=>set(`door`,x.target.value),\"aria-label\":`In or out`,children:["
-        "w.jsx(`option`,{value:`in`,children:`In`}),w.jsx(`option`,{value:`out`,children:`Out`})]}),"
+        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id&&(cur.door===`in`||cur.door===`out`)?cur.door:`none`,disabled:!cur.dept_id,onChange:x=>set(`door`,x.target.value),\"aria-label\":`In or out`,children:["
+        "w.jsx(`option`,{value:`none`,children:`None`}),w.jsx(`option`,{value:`in`,children:`In`}),w.jsx(`option`,{value:`out`,children:`Out`})]}),"
         "cur.dept_id&&!c.ai_on&&w.jsx(`p`,{className:`text-[11px] text-warn`,style:{gridColumn:`1 / -1`},children:`AI is off: this door is not counted. Turn AI on above.`})]})}"
         # Departments page
         "function NqDepts(){let t=fe(),[D,R]=d(`/api/departments`,5e3),[nm,setNm]=r.useState(``),[ed,setEd]=r.useState(null),[en,setEn]=r.useState(``),"
@@ -395,12 +395,13 @@ def patch_main(js):
              '  const s = JSON.parse(row.settings || "{}"), ai = s.ai ?? {};\n'
              '  const dep = b.dept_id ? String(b.dept_id) : null;\n'
              '  if (dep && !db.prepare("select 1 from departments where id = ?").get(dep)) fail("That department no longer exists.");\n'
-             '  const door = b.door === "out" ? "out" : "in";\n'
+             '  const door = b.door === "out" ? "out" : b.door === "in" ? "in" : null;\n'
              '  delete ai.count_in; delete ai.count_out; delete ai.seen;\n'
-             '  if (dep) {\n'
-             '    s.dept_id = dep; s.door = door;\n'
-             '    Object.assign(ai, door === "in" ? { count_in: true, count_out: false, seen: false } : door === "out" ? { count_in: false, count_out: true, seen: false } : { count_in: true, count_out: true, seen: false });\n'
-             '  } else { delete s.dept_id; delete s.door; }\n'
+             '  if (dep) s.dept_id = dep; else delete s.dept_id;\n'
+             '  if (dep && door) {\n'
+             '    s.door = door;\n'
+             '    Object.assign(ai, door === "in" ? { count_in: true, count_out: false, seen: false } : { count_in: false, count_out: true, seen: false });\n'
+             '  } else delete s.door;\n'
              '  if (Object.keys(ai).length) s.ai = ai; else delete s.ai;\n'
              '  db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), cam);\n'
              '  await engines.apply();\n'
@@ -454,7 +455,7 @@ def patch_main(js):
              '  const dep = String(b.dept ?? "");\n'
              '  if (!db.prepare("select 1 from departments where id = ?").get(dep)) fail("Choose a department.");\n'
              '  const cs = cams().filter((c) => c.settings?.dept_id === dep);\n'
-             '  const inC = cs.find((c) => c.settings.door !== "out"), outC = cs.find((c) => c.settings.door === "out");\n'
+             '  const inC = cs.find((c) => c.settings.door === "in"), outC = cs.find((c) => c.settings.door === "out");\n'
              '  setSetting("inout", { in: inC?.id ?? null, out: outC?.id ?? null, dept: dep });\n'
              '  return { ok: true };\n'
              '});\n'
@@ -546,7 +547,7 @@ def patch_main(js):
                  "            } catch {")
     # every imported crossing remembers the department its camera belonged to at that moment
     js = one(js, '              if (r.dir === "in" && r.pid != null) {\n',
-             '              { const dpt = cams().find((c) => c.id === id)?.settings?.dept_id ?? null;\n'
+             '              { const cs0 = cams().find((c) => c.id === id)?.settings, dpt = cs0?.dept_id && (cs0.door === "in" || cs0.door === "out") ? cs0.dept_id : null;\n'
              '                if (dpt) { nqDept(); db.prepare("update crossings set dept_id = ? where id = ?").run(dpt, `${id}:${r.id}`); } }\n'
              '              if (r.dir === "in" && r.pid != null) {\n')
     return js

@@ -8007,7 +8007,7 @@ var EngineManager = class {
                 photo,
                 frame
               });
-              { const dpt = cams().find((c) => c.id === id)?.settings?.dept_id ?? null;
+              { const cs0 = cams().find((c) => c.id === id)?.settings, dpt = cs0?.dept_id && (cs0.door === "in" || cs0.door === "out") ? cs0.dept_id : null;
                 if (dpt) { nqDept(); db.prepare("update crossings set dept_id = ? where id = ?").run(dpt, `${id}:${r.id}`); } }
               if (r.dir === "in" && r.pid != null) {
                 const t0 = Date.parse(String(r.at).replace(" ", "T"));
@@ -8442,12 +8442,13 @@ route("POST /api/camera-dept", async ({ body: b }) => {
   const s = JSON.parse(row.settings || "{}"), ai = s.ai ?? {};
   const dep = b.dept_id ? String(b.dept_id) : null;
   if (dep && !db.prepare("select 1 from departments where id = ?").get(dep)) fail("That department no longer exists.");
-  const door = b.door === "out" ? "out" : "in";
+  const door = b.door === "out" ? "out" : b.door === "in" ? "in" : null;
   delete ai.count_in; delete ai.count_out; delete ai.seen;
-  if (dep) {
-    s.dept_id = dep; s.door = door;
-    Object.assign(ai, door === "in" ? { count_in: true, count_out: false, seen: false } : door === "out" ? { count_in: false, count_out: true, seen: false } : { count_in: true, count_out: true, seen: false });
-  } else { delete s.dept_id; delete s.door; }
+  if (dep) s.dept_id = dep; else delete s.dept_id;
+  if (dep && door) {
+    s.door = door;
+    Object.assign(ai, door === "in" ? { count_in: true, count_out: false, seen: false } : { count_in: false, count_out: true, seen: false });
+  } else delete s.door;
   if (Object.keys(ai).length) s.ai = ai; else delete s.ai;
   db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), cam);
   await engines.apply();
@@ -8498,7 +8499,7 @@ route("POST /api/inout-dept", ({ body: b }) => {
   const dep = String(b.dept ?? "");
   if (!db.prepare("select 1 from departments where id = ?").get(dep)) fail("Choose a department.");
   const cs = cams().filter((c) => c.settings?.dept_id === dep);
-  const inC = cs.find((c) => c.settings.door !== "out"), outC = cs.find((c) => c.settings.door === "out");
+  const inC = cs.find((c) => c.settings.door === "in"), outC = cs.find((c) => c.settings.door === "out");
   setSetting("inout", { in: inC?.id ?? null, out: outC?.id ?? null, dept: dep });
   return { ok: true };
 });
