@@ -1,0 +1,406 @@
+import json, struct, sys, hashlib
+
+src, dst = sys.argv[1], sys.argv[2]
+TARGET = ["dist", "renderer", "assets", "index-BzumLYlf.js"]
+MAIN = ["dist", "main", "index.js"]
+
+data = open(src, "rb").read()
+(header_total,) = struct.unpack("<I", data[4:8])
+(json_len,) = struct.unpack("<I", data[12:16])
+header = json.loads(data[16:16 + json_len].decode("utf-8"))
+base = 8 + header_total
+
+
+def one(s, old, new):
+    n = s.count(old)
+    if n != 1:
+        raise SystemExit(f"expected 1 match, found {n}: {old[:80]!r}")
+    return s.replace(old, new)
+
+
+def patch_js(js):
+    # 1) video component: reconnect when no frame arrives, accept a nonce to force a fresh connection
+    js = one(js,
+        "function ue({src:e,alt:t,className:n}){let[i,a]=r.useState(0),[o,s]=r.useState(!1);return r.useEffect(()=>{a(0),s(!1)},[e]),",
+        # AI video: poll the latest annotated picture and draw it on a canvas (never blank, retries on its own);
+        # other streams (plain live view) keep the MJPEG <img> below, renamed NqMjpeg
+        "function ue(p){return p.src.includes(`/ai/`)&&p.src.includes(`/video`)?w.jsx(NqPoll,p):w.jsx(NqMjpeg,p)}"
+        "function NqPoll({src:e,alt:t,className:n,nonce:N}){let c=r.useRef(null),[k,K]=r.useState(!1);r.useEffect(()=>{"
+        "let A=!0,T=0,W=0,q=0,F=0,v=e.replace(`/video`,`/view.jpg`),go=()=>{let im=new Image,t0=Date.now(),done=x=>{"
+        "if(!A)return;clearTimeout(W);im.onload=im.onerror=null;if(x){F=0;let cv=c.current;if(cv){"
+        "if(cv.width!==im.naturalWidth)cv.width=im.naturalWidth;if(cv.height!==im.naturalHeight)cv.height=im.naturalHeight;"
+        "cv.getContext(`2d`).drawImage(im,0,0);K(!0)}T=setTimeout(go,Math.max(30,110-(Date.now()-t0)))}"
+        "else{F++;T=setTimeout(go,F>5?2e3:400)}};im.onload=()=>done(!0);im.onerror=()=>done(!1);"
+        "W=setTimeout(()=>{im.src=``;done(!1)},4e3);im.src=`${v}${v.includes(`?`)?`&`:`?`}n=${Date.now()}_${q++}`};"
+        "go();return()=>{A=!1;clearTimeout(T);clearTimeout(W)}},[e,N]);"
+        "return w.jsxs(w.Fragment,{children:[w.jsx(`canvas`,{ref:c,role:`img`,\"aria-label\":t,className:n}),"
+        "!k&&w.jsx(`div`,{className:`${n??``} grid place-items-center text-xs text-white/60`,children:`…`})]})}"
+        "function NqMjpeg({src:e,alt:t,className:n,nonce:N}){let[i,a]=r.useState(0),[o,s]=r.useState(!1),R=r.useRef(null);return r.useEffect(()=>{a(0),s(!1)},[e,N]),"
+        "r.useEffect(()=>{if(o)return;let t=setTimeout(()=>{R.current&&R.current.naturalWidth>0||s(!0)},8e3);return()=>clearTimeout(t)},[e,i,o,N]),")
+    js = one(js,
+        "w.jsx(`img`,{src:i?`${e}${e.includes(`?`)?`&`:`?`}r=${i}`:e,alt:t,className:n,onError:()=>s(!0)},i)}",
+        "w.jsx(`img`,{ref:R,src:i||N?`${e}${e.includes(`?`)?`&`:`?`}r=${i}_${N||0}`:e,alt:t,className:n,onError:()=>s(!0)},`${i}_${N||0}`)}")
+    # 2) camera-selection video box: take the nonce
+    js = one(js, "function rn({cam:e,tx:t}){", "function rn({cam:e,tx:t,nonce:N}){")
+    js = one(js, "},[e.id,e.ai]);let[a,o]=r.useState(0);", "},[e.id,e.ai,N]);let[a,o]=r.useState(0);")
+    js = one(js,
+        "w.jsx(ue,{src:s(`/ai/${e.id}/video`),alt:e.name,className:`absolute inset-0 h-full w-full object-fill`},e.id)",
+        "w.jsx(ue,{src:s(`/ai/${e.id}/video`),alt:e.name,nonce:N,className:`absolute inset-0 h-full w-full object-fill`},e.id)")
+    js = one(js, "w.jsx(`img`,{src:s(`/snap/${e.id}.jpg?t=${a}`),alt:e.name,className:`absolute inset-0 h-full w-full object-fill`})",
+                 "w.jsx(`img`,{src:s(`/snap/${e.id}.jpg?t=${a}_${N||0}`),alt:e.name,className:`absolute inset-0 h-full w-full object-fill`})")
+    # 3) camera-selection page: Refresh button + nonce state
+    js = one(js, "[b,x]=r.useState(!1),S=()=>l(`/api/staff`)", "[b,x]=r.useState(!1),[RK,sRK]=r.useState(0),S=()=>l(`/api/staff`)")
+    js = one(js,
+        "}):w.jsxs(`div`,{className:`space-y-6`,children:[w.jsx(ie,{eyebrow:e(`title`),",
+        "}):w.jsxs(`div`,{className:`space-y-6`,children:[w.jsxs(`div`,{style:{display:`flex`,alignItems:`flex-start`,justifyContent:`space-between`,gap:`32px`,position:`relative`,zIndex:40},children:[w.jsx(`div`,{style:{flex:`1 1 auto`,minWidth:0},children:w.jsx(ie,{eyebrow:e(`title`),")
+    js = one(js, "actions:f&&C?w.jsx(nn,{cams:f.cameras,current:C.id,onPick:T,tx:e}):null}),",
+        "actions:null})}),f&&C&&w.jsxs(`div`,{style:{flexShrink:0,display:`flex`,flexDirection:`column`,alignItems:`flex-end`,gap:`10px`},"
+        "children:[w.jsx(j,{variant:`outline`,icon:`refresh`,onClick:()=>{sRK(e=>e+1),m()},children:e(`refresh`)}),w.jsx(nn,{cams:f.cameras,current:C.id,onPick:T,tx:e})]})]}),")
+    js = one(js, "w.jsx(rn,{cam:C,tx:e})", "w.jsx(rn,{cam:C,tx:e,nonce:RK})")
+    # labels: St has an en and a gu dictionary, each with switchCam
+    en = "switchCam:`Switch camera`,"
+    js = one(js, "var St={en:{title:`Camera selection`,",
+             "var St={en:{refresh:`Refresh`,lastEntry:`Last entry`,noEntryYet:`Nobody came in yet today`,"
+             "liveIn:`Coming in now`,identifying:`Identifying…`,saving:`Saving… name and photo follow in a few seconds`,title:`Camera selection`,")
+    # 9) English only: ignore a saved Gujarati choice, make the language fixed, drop the English / Gujarati switch
+    js = one(js, "(localStorage.getItem(`netraiq-lang`)??localStorage.getItem(`reports-lang`))===`gu`&&n(`gu`)",
+                 "localStorage.removeItem(`netraiq-lang`),localStorage.removeItem(`reports-lang`)")
+    js = one(js, "o=r.useCallback(e=>{n(e);try{localStorage.setItem(S,e)}catch{}},[])", "o=r.useCallback(()=>{},[])")
+    js = one(js, ",w.jsxs(`div`,{role:`group`,\"aria-label\":e(`language`),className:`flex gap-0.5 rounded-[10px] border border-line bg-subtle p-0.5`,"
+                 "children:[w.jsxs(`button`,{type:`button`,\"aria-pressed\":r===`en`,onClick:()=>i(`en`),className:`${a} ${r===`en`?o:s}`,"
+                 "children:[w.jsx(O,{name:`globe`,size:13}),`English`]}),w.jsx(`button`,{type:`button`,\"aria-pressed\":r===`gu`,"
+                 "onClick:()=>i(`gu`),className:`${a} ${r===`gu`?o:s}`,children:`ગુજરાતી`})]})", "")
+    # 7) Entry page: "Last entry" card under the count tiles (newest person who came in today)
+    css = (".nq-last>div{flex-direction:column;align-items:stretch}"
+           ".nq-last>div>button:first-child{width:100%!important;height:200px!important}"
+           ".nq-last>div>button:first-child img{object-fit:contain!important}"
+           ".nq-last>div>div{padding-right:0!important}"
+           ".nq-last .w-64{width:100%!important}"
+           ".nq-card{container-type:inline-size}"
+           ".nq-live>div:first-child{height:200px!important}"
+           "@container (min-width:520px){"
+           ".nq-last>div{flex-direction:row!important;align-items:flex-start!important}"
+           ".nq-last>div>button:first-child{width:200px!important;flex-shrink:0}"
+           ".nq-last>div>div{flex:1 1 0!important}"
+           ".nq-live{flex-direction:row!important;align-items:flex-start!important}"
+           ".nq-live>div:first-child{width:200px;flex-shrink:0}"
+           ".nq-live>div:last-child{flex:1 1 0}}")
+    js = one(js, "function nn({cams:e,current:t,onPick:n,tx:i}){",
+        "function NqLast({cam:c,tx:t,onBig:b,staff:g,onChanged:o,incoming:L,dir:DR}){let[q,R]=d(`/api/camview?cam=${c.id}&day=${wt(new Date)}&dir=${DR??`in`}`,2e3),e=q?.entries?.[0],"
+        "P=r.useRef(null),li=(L??[]).slice().sort((x,y)=>y.t-x.t)[0];li&&(P.current=li);"
+        # keep the live card until the saved entry has arrived (no flash back to the previous person)
+        "let lv=li||(P.current&&Date.now()/1e3-P.current.t<30&&(!e||Date.parse(e.at.replace(` `,`T`))<P.current.t*1e3-1e3)?P.current:null);"
+        "return w.jsxs(`div`,{className:`card nq-card p-4`,children:[w.jsx(`style`,{children:`" + css + "`}),"
+        "w.jsxs(`div`,{className:`flex items-center gap-3`,children:["
+        "w.jsx(`span`,{className:`grid h-10 w-10 shrink-0 place-items-center rounded-xl`,style:{background:`color-mix(in srgb, #22c55e 14%, var(--tint))`,color:`#22c55e`},children:w.jsx(O,{name:`userCheck`,size:18})}),"
+        "w.jsx(`p`,{className:`text-xs font-medium text-muted`,children:DR===`out`?`Last exit`:t(`lastEntry`)})]}),"
+        "lv?w.jsxs(`div`,{className:`nq-live mt-3 flex flex-col gap-3 rounded-xl bg-subtle/50 p-2 ring-1 ring-line`,children:["
+        "w.jsxs(`div`,{className:`relative overflow-hidden rounded-lg bg-black`,style:{height:`260px`},children:["
+        "lv.photo?w.jsx(`img`,{src:s(`/ai/${c.id}/incoming/${lv.id}.jpg`),alt:``,className:`h-full w-full`,style:{objectFit:`contain`},onError:x=>{x.currentTarget.style.visibility=`hidden`}}):null,"
+        "w.jsxs(`span`,{className:`absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white`,"
+        "children:[w.jsx(`span`,{className:`h-2 w-2 animate-pulse rounded-full`,style:{background:`#338ced`}}),t(`liveIn`)]})]}),"
+        "w.jsxs(`div`,{style:{padding:`0 4px`},children:[w.jsxs(`div`,{className:`flex items-baseline gap-3`,children:["
+        "w.jsx(`span`,{className:`truncate font-semibold ${lv.name?``:`text-muted`}`,children:lv.name??t(`identifying`)}),"
+        "w.jsx(`span`,{className:`num shrink-0 text-xs text-muted`,children:lv.at})]}),"
+        "w.jsx(`p`,{className:`truncate text-xs text-muted`,children:c.name+(lv.line_name?` · ${lv.line_name}`:``)}),"
+        "w.jsx(`p`,{className:`text-[11px] text-muted`,style:{marginTop:`4px`},children:t(`saving`)})]})]})"
+        ":e?w.jsx(`div`,{className:`nq-last mt-3`,children:w.jsx(an,{e:e,camName:c.name,staff:g,tx:t,onBig:b,onChanged:x=>{R(),o(x)}},e.id)})"
+        ":w.jsx(`p`,{className:`mt-3 text-sm text-muted`,children:DR===`out`?`Nobody went out yet today`:t(`noEntryYet`)})]})}"
+        "function nn({cams:e,current:t,onPick:n,tx:i}){")
+    js = one(js, "w.jsx(on,{label:e(`cameIn`),value:f?.totals.in??0,icon:`arrowRight`,tone:`#257de0`})",
+                 "w.jsx(on,{label:e(`cameIn`),value:(f?.totals.in??0)+(s===O?IN.length:0),icon:`arrowRight`,tone:`#257de0`}),"
+                 "w.jsx(NqLast,{cam:C,tx:e,onBig:y,staff:g,onChanged:e=>{m(),e&&S()},incoming:IN})")
+    # live status every 1 s, saved data every 2 s (was 3 s / 8 s); IN = came in, not saved yet
+    js = one(js, "[f,m]=d(`/api/camview?cam=${n??``}&day=${s}&dir=${a}`,8e3),[h]=d(`/api/live`,3e3)",
+                 "[f,m]=d(`/api/camview?cam=${n??``}&day=${s}&dir=${a}`,2e3),[h]=d(`/api/live`,1e3)")
+    js = one(js, "D=h?.cameras?.find(e=>e.id===C?.id)?.live?.in_cabin,",
+                 "D=h?.cameras?.find(e=>e.id===C?.id)?.live?.in_cabin,IN=h?.cameras?.find(e=>e.id===C?.id)?.live?.incoming??[],")
+    # 5) people list: one compact row per person (small picture left, details right); click picture = big view
+    js = one(js, "w.jsx(`div`,{className:`grid grid-cols-1 gap-4 sm:grid-cols-2`,children:f.entries.map(",
+                 "w.jsx(`div`,{className:`grid grid-cols-1 gap-3`,children:f.entries.map(")
+    js = one(js,
+        "w.jsxs(`div`,{className:`flex flex-col overflow-hidden rounded-xl bg-subtle/50 ring-1 ring-line`,children:[w.jsxs(`button`,{type:`button`,className:`relative block h-80 w-full bg-black`,",
+        "w.jsxs(`div`,{className:`relative flex items-center gap-3 overflow-hidden rounded-xl bg-subtle/50 p-2 ring-1 ring-line`,children:[w.jsxs(`button`,{type:`button`,className:`relative block shrink-0 overflow-hidden rounded-lg bg-black`,style:{width:`72px`,height:`90px`},")
+    js = one(js, "className:`h-full w-full object-contain`,loading:`lazy`}):w.jsx(`span`,{className:`grid h-full place-items-center text-xs text-white/60`,children:i(`noPhoto`)",
+                 "className:`h-full w-full object-cover`,loading:`lazy`}):w.jsx(`span`,{className:`grid h-full place-items-center text-xs text-white/60`,children:i(`noPhoto`)")
+    js = one(js, "w.jsxs(`div`,{className:`space-y-2.5 p-3`,children:[w.jsxs(`div`,{className:`flex items-baseline justify-between gap-2`,children:[",
+                 "w.jsxs(`div`,{className:`min-w-0 flex-1 flex flex-wrap items-center py-1`,style:{columnGap:`24px`,rowGap:`8px`,paddingRight:`40px`},children:[w.jsxs(`div`,{style:{minWidth:`160px`},children:[w.jsxs(`div`,{className:`flex items-baseline gap-3`,children:[")
+    js = one(js, "onClick:te,title:i(`del`),\"aria-label\":i(`del`),className:",
+                 "onClick:te,title:i(`del`),\"aria-label\":i(`del`),style:{position:`absolute`,top:`8px`,right:`8px`},className:")
+    js = one(js, "w.jsxs(`p`,{className:`truncate text-xs text-muted`,children:[t,e.line_name?` · ${e.line_name}`:``]}),",
+                 "w.jsxs(`p`,{className:`truncate text-xs text-muted`,children:[t,e.line_name?` · ${e.line_name}`:``]})]}),")
+    js = one(js, "w.jsxs(`div`,{className:`grid gap-2 pt-1 [&>button]:w-full`,children:[",
+                 "w.jsxs(`div`,{className:`flex flex-wrap gap-2 pt-1`,children:[")
+    js = one(js, "re&&w.jsxs(`div`,{className:`space-y-2 rounded-lg border border-line bg-panel p-2.5`,children:[",
+                 "re&&w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel p-2`,children:[")
+    js = one(js, "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:f,", "w.jsxs(`select`,{className:`field h-9 w-64 text-sm`,value:f,")
+    js = one(js, "w.jsx(`input`,{className:`field h-9 w-full text-sm`,placeholder:i(`name`),", "w.jsx(`input`,{className:`field h-9 w-64 text-sm`,placeholder:i(`name`),")
+    js = one(js, "w.jsx(`input`,{className:`field h-9 w-full text-sm`,placeholder:i(`role`),", "w.jsx(`input`,{className:`field h-9 w-64 text-sm`,placeholder:i(`role`),")
+    js = one(js, "w.jsxs(`label`,{className:`flex items-start gap-2 text-[11px] text-muted`,children:[w.jsx(`input`,{type:`checkbox`",
+                 "w.jsxs(`label`,{className:`flex w-full items-start gap-2 text-[11px] text-muted`,children:[w.jsx(`input`,{type:`checkbox`")
+    # 8) Entry page people list: no "Went out" filter (only people coming in are recorded)
+    js = one(js, ",{value:`in`,label:e(`in`)},{value:`out`,label:e(`out`)}]", ",{value:`in`,label:e(`in`)}]")
+    # 6) Entry page: drop the "Went out" count tile
+    js = one(js, ",w.jsx(on,{label:e(`wentOut`),value:f?.totals.out??0,icon:`logout`,tone:`#f47230`})", "")
+    js = one(js, "w.jsxs(`div`,{className:`grid grid-cols-3 gap-3 xl:grid-cols-1 xl:content-start`,children:[w.jsx(on,{label:e(`peopleNow`)",
+                 "w.jsxs(`div`,{className:`grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1 xl:content-start`,children:[w.jsx(on,{label:e(`peopleNow`)")
+    # 10) Camera analysis cards: people who came in (no computer / sitting / standing / phone / eating / talking any more)
+    js = one(js, "w.jsxs(`div`,{className:`space-y-2`,children:[w.jsx(`p`,{className:`text-xs font-semibold text-muted`,children:e(`lvToday`)}),"
+                 "w.jsx(P,{label:e(`lvWorking`),pct:r.working_pct,tone:`bg-accent`}),w.jsx(P,{label:e(`lvSitting`),pct:r.sitting_pct,tone:`bg-good`}),"
+                 "w.jsx(P,{label:e(`lvStanding`),pct:r.standing_pct,tone:`bg-warn`}),w.jsxs(`p`,{className:`text-[11px] text-muted`,"
+                 "children:[e(`lvShareNote`).replace(`{n}`,String(r.samples)),` · `,e(`lvPhone`),` `,r.phone_pct,`% · `,e(`lvEating`),` `,"
+                 "r.eating_pct,`% · `,e(`lvTalking`),` `,r.talking_pct,`%`]})]})",
+                 "w.jsxs(`div`,{className:`space-y-2`,children:[w.jsx(`p`,{className:`text-xs font-semibold text-muted`,children:`Today: people who came in`}),"
+                 "w.jsxs(`div`,{className:`grid grid-cols-3 gap-2`,children:[w.jsx(Se,{label:`Came in`,value:String(t.entries?.in??0)}),"
+                 "w.jsx(Se,{label:`Staff`,value:String(t.entries?.staff??0)}),"
+                 "w.jsx(Se,{label:`Unknown`,value:String((t.entries?.in??0)-(t.entries?.staff??0))})]}),"
+                 "(t.entries?.last??[]).length>0&&w.jsx(`ul`,{className:`space-y-2 text-xs`,children:t.entries.last.map((x,k)=>"
+                 "w.jsxs(`li`,{className:`flex justify-between gap-2`,children:[w.jsx(`span`,{className:`truncate ${x.name?``:`text-muted`}`,"
+                 "children:x.name??`Unknown`}),w.jsx(`span`,{className:`num text-muted`,children:String(x.at).slice(11,19)})]},k))})]})")
+    js = one(js, "children:[xe(n.posture),xe(n.doing||n.action),n.talking?e(`lvTalking`):``,n.idle?e(`lvIdle`):``].filter(Boolean).join(` · `)||`—`}",
+                 "children:`${n.minutes??0} min in view`}")
+    # 11) Camera analysis: one camera card per row (full width), people in view one per row
+    js = one(js, "w.jsx(`div`,{className:`grid gap-5 2xl:grid-cols-2`,children:c.map(", "w.jsx(`div`,{className:`grid gap-5`,children:c.map(")
+    js = one(js, "w.jsx(`ul`,{className:`grid gap-2 sm:grid-cols-2`,children:n.people.map(", "w.jsx(`ul`,{className:`grid gap-2`,children:n.people.map(")
+    # 12) Device health: out of Setup, into the sidebar (compact, updates every 4 s)
+    a = js.index("w.jsxs(F,{children:[w.jsx(I,{title:e(`stHealth`),icon:`cpu`")
+    end_s = "w.jsx(Te,{className:`h-24`})})]}),"
+    b = js.index(end_s, a) + len(end_s)
+    js = js[:a] + js[b:]
+    js = one(js, "function cn(){",
+        "function NqHealth(){let[a]=d(`/api/health`,4e3);if(!a)return null;"
+        "let mp=Math.round(100*(a.mem_total_mb-a.mem_free_mb)/a.mem_total_mb),bar=(l,v,x)=>w.jsxs(`div`,{children:["
+        "w.jsxs(`div`,{className:`flex justify-between text-[11px] text-muted`,children:[w.jsx(`span`,{children:l}),w.jsx(`span`,{className:`num`,children:x})]}),"
+        "w.jsx(`div`,{className:`overflow-hidden rounded-full`,style:{height:`5px`,marginTop:`3px`,background:`rgba(127,127,127,.25)`},"
+        "children:w.jsx(`div`,{className:`h-full rounded-full`,style:{width:`${Math.min(100,v)}%`,background:v>85?`#ef4444`:v>65?`#f59e0b`:`#22c55e`}})})]});"
+        "return w.jsxs(`div`,{className:`space-y-2 rounded-xl border border-line bg-subtle/60 p-3`,children:["
+        "w.jsxs(`div`,{className:`flex items-center gap-2 text-xs font-semibold`,children:[w.jsx(O,{name:`cpu`,size:14}),`Device health`]}),"
+        "bar(`Processor`,a.cpu_pct,`${a.cpu_pct}% · ${a.cpus} threads`),"
+        "bar(`Memory`,mp,`${mp}% · ${Math.round(a.mem_free_mb/102.4)/10} GB free`),"
+        "a.temp_c!=null&&w.jsx(`p`,{className:`text-[11px] text-muted`,children:`Temperature ${a.temp_c} °C`}),"
+        "(a.ai??[]).map(c=>w.jsxs(`p`,{className:`flex justify-between text-[11px] text-muted`,children:["
+        "w.jsx(`span`,{className:`truncate`,children:`AI · ${c.name}`}),"
+        "w.jsx(`span`,{className:`num`,children:c.error?`camera error`:c.fps==null?`starting`:`${c.fps} fps`})]},c.id))]})}"
+        "function cn(){")
+    js = one(js, "w.jsxs(`div`,{className:`space-y-3 p-4`,children:[w.jsxs(`div`,{className:`flex items-center gap-2 rounded-xl border border-line bg-subtle/60 p-3 text-xs text-muted`,children:[w.jsx(O,{name:`wifiOff`",
+                 "w.jsxs(`div`,{className:`space-y-3 p-4`,children:[w.jsx(NqHealth,{}),w.jsxs(`div`,{className:`flex items-center gap-2 rounded-xl border border-line bg-subtle/60 p-3 text-xs text-muted`,children:[w.jsx(O,{name:`wifiOff`")
+    # 13) Refresh button on every page header (reloads the page's data and video); the Entry page has its own
+    js = one(js, "function ie({title:e,description:t,actions:n,meta:r,eyebrow:i,icon:a}){",
+                 "function ie({title:e,description:t,actions:n,meta:r,eyebrow:i,icon:a,noRefresh:NR}){")
+    js = one(js, "n&&w.jsx(`div`,{className:`flex flex-wrap items-center gap-2`,children:n})",
+                 "w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[n,!NR&&w.jsx(j,{variant:`outline`,icon:`refresh`,onClick:async()=>{try{await fetch(`/api/snapshots/refresh`,{method:`POST`,body:`{}`})}catch{}location.reload()},children:`Refresh`})]})")
+    js = one(js, "i=t.snap_age==null||t.snap_age>30,", "i=t.snap_age==null||t.snap_age>120,")
+    js = one(js, "children:w.jsx(ie,{eyebrow:e(`title`),", "children:w.jsx(ie,{noRefresh:!0,eyebrow:e(`title`),")
+    # 14) Entry page People list: "Delete all" (what the list shows: this day and filter) + up-to-date description
+    js = one(js, "actions:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[w.jsx(me,{value:a,onChange:o,",
+                 "actions:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[f?.entries.length?w.jsx(j,{size:`sm`,variant:`outline`,icon:`trash`,"
+                 "onClick:async()=>{if(!confirm(`Delete all ${f.entries.length} entries shown here? They are also removed from the counts. This cannot be undone.`))return;"
+                 "let r=await u(`POST`,`/api/counter/delete-all`,{ids:f.entries.map(x=>x.id)});r.ok?t(`success`,`Deleted ${r.data.deleted}`):t(`error`,r.data.error??`Error`);m()},"
+                 "children:`Delete all`}):null,w.jsx(me,{value:a,onChange:o,")
+    js = one(js, "listDesc:`Everyone the camera saw (Seen) and who crossed the line (Came in / Went out), with a picture and the time. Say who they are to teach the AI.`",
+                 "listDesc:`Everyone who came in (and people seen inside without crossing the line), with a picture and the time. Say who they are to teach the AI.`")
+    # 15) person card: choose several face photos (drop faces of a different person), train with all selected
+    js = one(js, "[b,x]=r.useState(0),[S,C]=r.useState(!1)",
+                 "[b,x]=r.useState(0),[SEL,setSel]=r.useState(null),AF=e.faces.map((_,k)=>k),SE=(SEL??AF).filter(k=>k<e.faces.length),[S,C]=r.useState(!1)")
+    js = one(js, "let s=await en(e,b);if(!s){c(`error`,i(`noTrain`));return}let l=await u(`POST`,`/api/identify`,{photo:s,...t});"
+                 "if(!l.ok){c(`error`,l.data.error??`Error`);return}let f=l.data.identified?.name??r;",
+                 "let ix=e.faces.length?SE:[b];if(!ix.length){c(`info`,`Select at least one face photo`);return}"
+                 "let s=await en(e,ix[0]);if(!s){c(`error`,i(`noTrain`));return}let l=await u(`POST`,`/api/identify`,{photo:s,...t});"
+                 "if(!l.ok){c(`error`,l.data.error??`Error`);return}let sid=l.data.identified?.staff_id;"
+                 "for(const k of ix.slice(1)){let p2=await en(e,k);p2&&sid&&await u(`POST`,`/api/identify`,{photo:p2,staff_id:sid})}"
+                 "let f=l.data.identified?.name??r;")
+    js = one(js, "w.jsx(`p`,{className:`mb-1 text-[11px] text-muted`,children:i(`facesUsed`)})",
+                 "w.jsx(`p`,{className:`mb-1 text-[11px] text-muted`,children:`Faces to train with: ${SE.length} of ${e.faces.length} selected. Tap a face to remove it (e.g. a different person).`})")
+    js = one(js, "onClick:()=>x(t),\"aria-pressed\":b===t,className:`h-12 w-12 overflow-hidden rounded-lg ring-2 ${b===t?`ring-accent`:`ring-transparent opacity-70 hover:opacity-100`}`",
+                 "onClick:()=>{setSel(s=>{let cur=(s??AF).filter(k=>k<AF.length);return cur.includes(t)?cur.filter(k=>k!==t):[...cur,t].sort((p,q)=>p-q)});x(t)},"
+                 "\"aria-pressed\":SE.includes(t),style:{opacity:SE.includes(t)?1:.35},"
+                 "className:`h-12 w-12 overflow-hidden rounded-lg ring-2 ${SE.includes(t)?`ring-accent`:`ring-transparent`}`")
+    # 16) In / Out page: one IN camera (people coming in) + one OUT camera (people going out), side by side
+    js = one(js, "function nn({cams:e,current:t,onPick:n,tx:i}){",
+        "function NqInOut(){let tx=(k,n={})=>Object.entries(n).reduce((s,[a,b])=>s.replace(`{${a}}`,String(b)),St.en[k]??k),t=fe(),"
+        "[sel,setCfg]=r.useState(null),[busy,setBusy]=r.useState(!1),[io]=d(`/api/inout`,5e3),cfg=sel??io??{in:null,out:null};"
+        "let[list]=d(`/api/camview`,1e4),cams=list?.cameras??[],ok=x=>x&&cams.some(c=>c.id===x),inId=ok(cfg.in)?cfg.in:null,outId=ok(cfg.out)?cfg.out:null,day=wt(new Date),"
+        "[fi,mi]=d(`/api/camview?cam=${inId??``}&day=${day}&dir=in`,2e3),[fo,mo]=d(`/api/camview?cam=${outId??``}&day=${day}&dir=out`,2e3),[h]=d(`/api/live`,1e3),"
+        "[g,_]=r.useState([]),S=()=>l(`/api/staff`).then(e=>e&&_(e.staff.sort((a,b)=>a.name.localeCompare(b.name))));r.useEffect(()=>{S()},[]);"
+        "let[v,y]=r.useState(null),[flt,setFlt]=r.useState(`all`),"
+        "pick=async(role,id)=>{let n={...cfg,[role]:id||null};if(n.in&&n.in===n.out){t(`error`,`Choose two different cameras for IN and OUT.`);return}"
+        "setCfg(n);setBusy(!0);let res=await u(`POST`,`/api/inout`,n);setBusy(!1);res.ok?t(`success`,`Saved. The AI restarts on the chosen cameras (about 10 s).`):t(`error`,res.data.error??`Error`)},"
+        "live=id=>h?.cameras?.find(c=>c.id===id)?.live,"
+        "col=(role,id,f,m)=>{let cam=id&&f?.cam?.id===id?f.cam:null,L=live(id),isIn=role===`in`,tone=isIn?`#257de0`:`#f47230`;"
+        "return w.jsxs(`div`,{className:`space-y-4`,children:["
+        "w.jsxs(`div`,{className:`card flex flex-wrap items-center gap-3 p-4`,children:["
+        "w.jsx(`span`,{className:`grid h-10 w-10 shrink-0 place-items-center rounded-xl`,style:{background:`color-mix(in srgb, ${tone} 14%, var(--tint))`,color:tone},children:w.jsx(O,{name:isIn?`arrowRight`:`logout`,size:18})}),"
+        "w.jsxs(`div`,{className:`min-w-0 flex-1`,children:[w.jsx(`p`,{className:`text-xs font-semibold text-muted`,style:{marginBottom:`4px`},children:isIn?`IN camera: people coming in`:`OUT camera: people going out`}),"
+        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,disabled:busy,value:id??``,onChange:x=>pick(role,x.target.value),children:["
+        "w.jsx(`option`,{value:``,children:`Choose a camera…`}),cams.filter(c=>c.ai_on||c.id===id).map(c=>w.jsx(`option`,{value:c.id,children:c.name+(c.ai?``:c.ai_on?` (AI starting)`:` (AI off)`)},c.id))]}),"
+        "list&&!cams.some(c=>c.ai_on)&&w.jsx(`p`,{className:`text-xs text-warn`,style:{marginTop:`4px`},children:`No camera has AI on. Turn AI on for a camera in All cameras first.`})]})]}),"
+        "cam?w.jsx(rn,{cam:cam,tx:tx}):w.jsx(`div`,{className:`card grid aspect-video place-items-center text-sm text-muted`,children:id?`Loading…`:`Choose the ${isIn?`IN`:`OUT`} camera above`}),"
+        "cam&&w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[w.jsx(j,{size:`sm`,variant:`outline`,icon:`edit`,onClick:()=>p(`/counter/lines?cam=${cam.id}`),children:cam.count_lines.length?`Edit line`:`Draw line`}),"
+        "!cam.count_lines.length&&w.jsx(`span`,{className:`text-xs text-warn`,children:`Draw the counting line, arrow pointing inside.`})]}),"
+        "w.jsxs(`div`,{className:`grid grid-cols-1 gap-3 sm:grid-cols-2`,children:["
+        "w.jsx(on,{label:`People now`,value:cam&&cam.ai?L?.in_cabin??`–`:`–`,icon:`users`}),"
+        "w.jsx(on,{label:isIn?`Came in`:`Went out`,value:(isIn?f?.totals.in??0:f?.totals.out??0)+(isIn&&cam?(L?.incoming??[]).length:0),icon:isIn?`arrowRight`:`logout`,tone})]}),"
+        "cam&&w.jsx(NqLast,{cam:cam,tx:tx,onBig:y,staff:g,onChanged:x=>{m(),x&&S()},incoming:isIn?L?.incoming??[]:[],dir:role},cam.id+role)]})},"
+        "ents=[...(inId&&fi?.cam?.id===inId?fi.entries.map(x=>({...x,_cam:fi.cam.name})):[]),...(outId&&fo?.cam?.id===outId?fo.entries.map(x=>({...x,_cam:fo.cam.name})):[])]"
+        ".filter(x=>flt===`all`||x.dir===flt).sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);"
+        "return w.jsxs(`div`,{className:`space-y-6`,children:["
+        "w.jsx(ie,{eyebrow:`Two cameras`,icon:`door`,title:`In / Out`,description:`One camera counts people coming in, the other people going out. Choose each camera, then draw its counting line with the arrow pointing inside.`}),"
+        "w.jsxs(`div`,{className:`grid grid-cols-1 gap-6 2xl:grid-cols-2`,children:[col(`in`,inId,fi,mi),col(`out`,outId,fo,mo)]}),"
+        "w.jsx(`hr`,{className:`border-t-2 border-line`,\"aria-hidden\":`true`}),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:`People`,description:`Who came in (IN camera) and who went out (OUT camera) today, newest first. Say who they are to teach the AI.`,count:ents.length,"
+        "actions:w.jsx(me,{value:flt,onChange:setFlt,options:[{value:`all`,label:`All`},{value:`in`,label:`Came in`},{value:`out`,label:`Went out`}]})}),"
+        "w.jsx(we,{children:ents.length?w.jsx(`div`,{className:`grid grid-cols-1 gap-3`,children:ents.map(x=>w.jsx(an,{e:x,camName:x._cam,staff:g,tx:tx,onBig:y,onChanged:k=>{mi(),mo(),k&&S()}},x.id))})"
+        ":w.jsx(`p`,{className:`text-sm text-muted`,children:`Nobody yet today.`})})]}),"
+        "v&&w.jsxs(`div`,{className:`fixed inset-0 z-50 grid place-items-center bg-black/80 p-6`,onClick:()=>y(null),role:`dialog`,children:["
+        "w.jsx(`img`,{src:v,alt:``,className:`max-h-full max-w-full rounded-xl`}),w.jsx(j,{className:`absolute right-6 top-6`,variant:`outline`,icon:`x`,onClick:()=>y(null),children:`Close`})]})]})}"
+        "function nn({cams:e,current:t,onPick:n,tx:i}){")
+    js = one(js, "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},",
+                 "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},{href:`/inout`,label:`inOut`,hint:`inOutHint`,icon:`door`},")
+    js = one(js, "t.startsWith(`/camsel`)?w.jsx(tn,{}):", "t.startsWith(`/inout`)?w.jsx(NqInOut,{}):t.startsWith(`/camsel`)?w.jsx(tn,{}):")
+    js = one(js, "b={en:{offlineBadge:", "b={en:{inOut:`In / Out`,inOutHint:`Two cameras: who comes in, who goes out`,offlineBadge:")
+    # 4) page header above the content below it, so open menus are not covered by the video
+    js = one(js, "w.jsxs(`header`,{className:`fade-up-lg relative`,children:",
+                 "w.jsxs(`header`,{className:`fade-up-lg relative`,style:{zIndex:30},children:")
+    return js
+
+
+def patch_main(js):
+    # background pictures from the NVR only for AI cameras (not every camera every 5 s)
+    # pictures of cameras without AI: every 5 s while someone views them (page asks for /snap/), else once a minute
+    js = one(js, 'if (p[0] === "snap" && /^[\\w-]{1,64}\\.jpg$/.test(p[1] ?? "")) {',
+                 'if (p[0] === "snap" && /^[\\w-]{1,64}\\.jpg$/.test(p[1] ?? "")) {\n      engines.snapViewed = Date.now();')
+    js = one(js, "if (Date.now() - s.t < (s.jpg ? 5e3 : 15e3) && s.t) return;",
+                 "if (Date.now() - s.t < (s.jpg ? (Date.now() - (this.snapViewed ?? 0) < 3e4 ? 1e4 : 6e4) : 15e3) && s.t) return;")
+    # the NVR answers ~1 snapshot at a time (~2 s each): 2 at once, 12 s allowed (was 3 at once, 8 s -> timeouts)
+    js = one(js, "for (let i = 0; i < list.length; i += 3) await Promise.all(list.slice(i, i + 3).map((c) => this.snapOne(c)));",
+                 "for (let i = 0; i < list.length; i += 2) await Promise.all(list.slice(i, i + 2).map((c) => this.snapOne(c)));")
+    js = one(js, 'return cl.fetch(s.snapshot_url.replace("{password}", encodeURIComponent(s.password ?? "")), 8e3);',
+                 'return cl.fetch(s.snapshot_url.replace("{password}", encodeURIComponent(s.password ?? "")), 12e3);')
+    # People counter, "All cameras": came in only from the IN camera, went out only from the OUT camera (once set)
+    js = one(js, '  return cam && cam !== "all" ? { sql: " and camera_id = ?", args: [cam] } : { sql: "", args: [] };',
+             '  if (cam && cam !== "all") return { sql: " and camera_id = ?", args: [cam] };\n'
+             '  const io = getSettings().inout;\n'
+             '  if (io && (io.in || io.out)) return { sql: " and ((dir = \'in\' and camera_id = ?) or (dir = \'out\' and camera_id = ?))", args: [io.in ?? "", io.out ?? ""] };\n'
+             '  return { sql: "", args: [] };')
+    # In / Out page: which camera counts people coming in and which people going out (OUT camera: outward only)
+    js = one(js, 'route("POST /api/identify", ({ body: b }) => {',
+             'route("GET /api/inout", () => getSettings().inout ?? { in: null, out: null });\n'
+             'route("POST /api/inout", async ({ body: b }) => {\n'
+             '  const ids = new Set(cams().map((c) => c.id));\n'
+             '  const inId = ids.has(String(b.in ?? "")) ? String(b.in) : null, outId = ids.has(String(b.out ?? "")) ? String(b.out) : null;\n'
+             '  if (inId && inId === outId) fail("Choose two different cameras for IN and OUT.");\n'
+             '  for (const id of [inId, outId]) if (id && !cams().find((c) => c.id === id)?.ai_on) fail("Only a camera with AI on can be chosen. Turn AI on for it in All cameras first.");\n'
+             '  for (const r of db.prepare("select id, settings from cameras").all()) {\n'
+             '    const s = JSON.parse(r.settings || "{}"), ai = s.ai ?? {};\n'
+             '    delete ai.count_out; delete ai.count_in; delete ai.seen;\n'
+             '    if (r.id === outId) Object.assign(ai, { count_out: true, count_in: false, seen: false });\n'
+             '    if (r.id === inId) Object.assign(ai, { count_out: false, count_in: true, seen: false });\n'
+             '    if (Object.keys(ai).length) s.ai = ai; else delete s.ai;\n'
+             '    db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), r.id);\n'
+             '  }\n'
+             '  setSetting("inout", { in: inId, out: outId });\n'
+             '  await engines.apply();\n'
+             '  return { ok: true, in: inId, out: outId };\n'
+             '});\n'
+             'route("POST /api/identify", ({ body: b }) => {')
+    # People list "Delete all": same as single delete, for every entry shown (kept out of re-import)
+    js = one(js, 'route("POST /api/counter/check", ({ body: b }) => {',
+             'route("POST /api/counter/delete-all", ({ body: b }) => {\n'
+             '  const ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 1000).map((x) => str(x, 200)).filter(Boolean);\n'
+             '  let deleted = 0;\n'
+             '  db.transaction(() => {\n'
+             '    for (const id of ids) {\n'
+             '      const r = db.prepare("select photo, frame from crossings where id = ?").get(id);\n'
+             '      if (!r) continue;\n'
+             '      for (const f of [r.photo, r.frame]) if (f && /^\\d{8}\\/[\\w-]+\\.jpg$/.test(f)) fs5.rmSync(path5.join(CROSS_DIR, f), { force: true });\n'
+             '      db.prepare("insert or ignore into crossings_deleted (id) values (?)").run(id);\n'
+             '      db.prepare("delete from crossings where id = ?").run(id);\n'
+             '      deleted++;\n'
+             '    }\n'
+             '  })();\n'
+             '  return { ok: true, deleted };\n'
+             '});\n'
+             'route("POST /api/counter/check", ({ body: b }) => {')
+    # Refresh button: fetch every camera picture again now
+    js = one(js, 'route("GET /api/health", () => health());',
+                 'route("GET /api/health", () => health());\n'
+                 'route("POST /api/snapshots/refresh", () => { for (const s of engines.snaps.values()) s.t = 0; engines.snapViewed = Date.now(); return { ok: true }; });')
+    # the latest annotated AI picture (the page polls it instead of holding an MJPEG stream open),
+    # and the photo of someone who just came in (shown before the record is saved)
+    js = one(js, 'if (p[2] === "frame.jpg") return proxy(res, req, port, "/frame.jpg");',
+                 'if (p[2] === "frame.jpg") return proxy(res, req, port, "/frame.jpg");\n'
+                 '      if (p[2] === "view.jpg") return proxy(res, req, port, "/view.jpg");\n'
+                 '      if (p[2] === "incoming" && /^[\\w-]{1,80}\\.jpg$/.test(p[3] ?? "")) return proxy(res, req, port, `/incoming/${p[3]}`);')
+    # records from the engine: import every 2 s (was 15 s)
+    js = one(js, "void this.loop(15e3, () => this.importFaces());", "void this.loop(2e3, () => this.importFaces());")
+    js = one(js, "void this.loop(15e3, () => this.importCounts());", "void this.loop(2e3, () => this.importCounts());")
+    # live status: people who came in but whose record is not in the database yet
+    js = one(js, "      in_cabin: d.in_cabin,",
+                 "      in_cabin: d.in_cabin,\n"
+                 "      incoming: (d.recent_in ?? []).filter((ev) => !db.prepare(\"select 1 from crossings where id = ?\").get(`${c.id}:${ev.id}`)),")
+    # camview: parse each face sighting once (it is now asked every 2 s), same matching as before
+    js = one(js, 'const faces = db.prepare("select at, photos, name from face_sightings where camera_id = ? and at like ? and hidden = 0").all(cam.id, `${day}%`);',
+                 'const faces = db.prepare("select at, photos, name from face_sightings where camera_id = ? and at like ? and hidden = 0").all(cam.id, `${day}%`)'
+                 '.map((f) => ({ name: f.name, at0: Date.parse(f.at), list: JSON.parse(f.photos) }));')
+    js = one(js, 'const t = Date.parse(e.at.replace(" ", "T"));',
+                 'const t = Date.parse(e.at.replace(" ", "T")), tail = new RegExp(`-${cam.id}-${pid}-\\\\d+\\\\.jpg$`);')
+    js = one(js, "const ph = JSON.parse(f.photos).filter((x) => new RegExp(`-${cam.id}-${pid}-\\\\d+\\\\.jpg$`).test(x));\n"
+                 "      const gap = Math.abs(Date.parse(f.at) - t);",
+                 "const gap = Math.abs(f.at0 - t);\n"
+                 "      if (pid == null || gap >= 10 * 6e4 || best && gap >= best.gap) continue;\n"
+                 "      const ph = f.list.filter((x) => tail.test(x));")
+    # live status: today's "came in" summary per AI camera (for the Camera analysis cards)
+    js = one(js, "}, today: today(c.id) });",
+             "}, today: today(c.id), entries: (() => { const d0 = localDay(); "
+             "const a = db.prepare(\"select count(*) as n, count(name) as s from crossings where camera_id = ? and day = ? and dir = 'in'\").get(c.id, d0); "
+             "return { in: a.n, staff: a.s, last: db.prepare(\"select name, at from crossings where camera_id = ? and day = ? and dir = 'in' order by at desc limit 3\").all(c.id, d0) }; })() });")
+    # one entry per person: an imported "came in" removes an earlier "seen" of the same person (kept out of re-import)
+    js = one(js, "                photo,\n                frame\n              });\n            } catch {",
+                 "                photo,\n                frame\n              });\n"
+                 "              if (r.dir === \"in\" && r.pid != null) {\n"
+                 "                const t0 = Date.parse(String(r.at).replace(\" \", \"T\"));\n"
+                 "                for (const sr of db.prepare(\"select id, at from crossings where camera_id = ? and day = ? and dir = 'seen' and pid = ?\").all(id, day, r.pid)) {\n"
+                 "                  if (Math.abs(Date.parse(String(sr.at).replace(\" \", \"T\")) - t0) > 10 * 6e4) continue;\n"
+                 "                  db.prepare(\"delete from crossings where id = ?\").run(sr.id);\n"
+                 "                  db.prepare(\"insert or ignore into crossings_deleted (id, at) values (?, ?)\").run(sr.id, sr.at);\n"
+                 "                }\n"
+                 "              }\n"
+                 "            } catch {")
+    return js
+
+
+PATCHERS = {tuple(TARGET): patch_js, tuple(MAIN): patch_main}
+files = []  # (node, bytes)
+
+
+def walk(node, path):
+    if "files" in node:
+        for name, child in node["files"].items():
+            walk(child, path + [name])
+    elif "offset" in node:
+        off, size = int(node["offset"]), int(node["size"])
+        blob = data[base + off: base + off + size]
+        if tuple(path) in PATCHERS:
+            blob = PATCHERS[tuple(path)](blob.decode("utf-8")).encode("utf-8")
+            bs = node.get("integrity", {}).get("blockSize", 4 * 1024 * 1024)
+            node["integrity"] = {"algorithm": "SHA256", "hash": hashlib.sha256(blob).hexdigest(), "blockSize": bs,
+                                 "blocks": [hashlib.sha256(blob[k:k + bs]).hexdigest() for k in range(0, max(len(blob), 1), bs)]}
+            print("patched", "/".join(path), size, "->", len(blob))
+        files.append((node, blob))
+
+
+walk(header, [])
+off = 0
+for node, blob in files:
+    node["offset"], node["size"] = str(off), len(blob)
+    off += len(blob)
+
+hj = json.dumps(header, separators=(",", ":")).encode("utf-8")
+pad = (-len(hj)) % 4
+pickle = struct.pack("<I", len(hj)) + hj + b"\0" * pad
+out = struct.pack("<II", 4, len(pickle) + 4) + struct.pack("<I", len(pickle)) + pickle
+with open(dst, "wb") as f:
+    f.write(out)
+    for _, blob in files:
+        f.write(blob)
+print("wrote", dst)

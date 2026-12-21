@@ -672,6 +672,8 @@ def count_cross(p, x, y, now, frame=None):
         way = "in" if side == int(l.get("in", 1)) else "out"
         if way == "out" and not CFG.get("count_out", True):  # only people coming in are recorded
             continue
+        if way == "in" and not CFG.get("count_in", True):    # an OUT camera records only people going out
+            continue
         line_id, jpg = str(l.get("id") or i), count_photos(p, frame)
         rid = "%d-%d-%s-%s" % (int(now * 1000), p.id, line_id, way)
         cnt_pending.append({"t": now, "line": line_id, "line_name": str(l.get("name") or ""), "dir": way, "p": p,
@@ -821,6 +823,8 @@ def inside_area(x, y):
 def seen_step(p, frame, now):
     """List the person once they are confirmed AND inside the counted area (people passing outside the line are not
     listed); the record is written later, with their best photo (photo_step)."""
+    if not CFG.get("seen", True):                      # OUT camera: no "seen" entries
+        return
     if p.hits < SEEN_HITS or getattr(p, "seen_done", False) or getattr(p, "came_in", False) or p.box is None \
             or p.id in seen_pending:
         return

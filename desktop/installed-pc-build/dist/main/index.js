@@ -8393,6 +8393,24 @@ route("DELETE /api/staff/:id/photos/:file", ({ params }) => {
   writeStaffIndex();
   return { ok: true };
 });
+route("GET /api/inout", () => getSettings().inout ?? { in: null, out: null });
+route("POST /api/inout", async ({ body: b }) => {
+  const ids = new Set(cams().map((c) => c.id));
+  const inId = ids.has(String(b.in ?? "")) ? String(b.in) : null, outId = ids.has(String(b.out ?? "")) ? String(b.out) : null;
+  if (inId && inId === outId) fail("Choose two different cameras for IN and OUT.");
+  for (const id of [inId, outId]) if (id && !cams().find((c) => c.id === id)?.ai_on) fail("Only a camera with AI on can be chosen. Turn AI on for it in All cameras first.");
+  for (const r of db.prepare("select id, settings from cameras").all()) {
+    const s = JSON.parse(r.settings || "{}"), ai = s.ai ?? {};
+    delete ai.count_out; delete ai.count_in; delete ai.seen;
+    if (r.id === outId) Object.assign(ai, { count_out: true, count_in: false, seen: false });
+    if (r.id === inId) Object.assign(ai, { count_out: false, count_in: true, seen: false });
+    if (Object.keys(ai).length) s.ai = ai; else delete s.ai;
+    db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), r.id);
+  }
+  setSetting("inout", { in: inId, out: outId });
+  await engines.apply();
+  return { ok: true, in: inId, out: outId };
+});
 route("POST /api/identify", ({ body: b }) => {
   const photo = jpeg(b.photo);
   let id = String(b.staff_id ?? "");
@@ -8477,7 +8495,10 @@ var MONTH = /^\d{4}-\d{2}$/;
 var localDay = (d = /* @__PURE__ */ new Date()) => d.toLocaleDateString("en-CA");
 function camFilter(q) {
   const cam = q.get("cam");
-  return cam && cam !== "all" ? { sql: " and camera_id = ?", args: [cam] } : { sql: "", args: [] };
+  if (cam && cam !== "all") return { sql: " and camera_id = ?", args: [cam] };
+  const io = getSettings().inout;
+  if (io && (io.in || io.out)) return { sql: " and ((dir = 'in' and camera_id = ?) or (dir = 'out' and camera_id = ?))", args: [io.in ?? "", io.out ?? ""] };
+  return { sql: "", args: [] };
 }
 route("GET /api/counter", ({ query: q }) => {
   const day = DAY.test(q.get("day") ?? "") ? q.get("day") : localDay(), f = camFilter(q);
@@ -8575,6 +8596,21 @@ route("POST /api/counter/delete", ({ body: b }) => {
     db.prepare("delete from crossings where id = ?").run(id);
   })();
   return { ok: true };
+});
+route("POST /api/counter/delete-all", ({ body: b }) => {
+  const ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 1000).map((x) => str(x, 200)).filter(Boolean);
+  let deleted = 0;
+  db.transaction(() => {
+    for (const id of ids) {
+      const r = db.prepare("select photo, frame from crossings where id = ?").get(id);
+      if (!r) continue;
+      for (const f of [r.photo, r.frame]) if (f && /^\d{8}\/[\w-]+\.jpg$/.test(f)) fs5.rmSync(path5.join(CROSS_DIR, f), { force: true });
+      db.prepare("insert or ignore into crossings_deleted (id) values (?)").run(id);
+      db.prepare("delete from crossings where id = ?").run(id);
+      deleted++;
+    }
+  })();
+  return { ok: true, deleted };
 });
 route("POST /api/counter/check", ({ body: b }) => {
   const id = str(b.id, 200), verdict = String(b.verdict);
