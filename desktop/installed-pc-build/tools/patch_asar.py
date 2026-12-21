@@ -254,10 +254,69 @@ def patch_js(js):
         "v&&w.jsxs(`div`,{className:`fixed inset-0 z-50 grid place-items-center bg-black/80 p-6`,onClick:()=>y(null),role:`dialog`,children:["
         "w.jsx(`img`,{src:v,alt:``,className:`max-h-full max-w-full rounded-xl`}),w.jsx(j,{className:`absolute right-6 top-6`,variant:`outline`,icon:`x`,onClick:()=>y(null),children:`Close`})]})]})}"
         "function nn({cams:e,current:t,onPick:n,tx:i}){")
+    # 17) Departments: camera department + door dropdowns, Departments page, Department report page
+    js = one(js, "function nn({cams:e,current:t,onPick:n,tx:i}){",
+        # dropdowns under each camera on All cameras
+        "function NqCamDept({cam:c}){let t=fe(),[D,R]=d(`/api/departments`,1e4),id=c.id??c.key,cur=D?.cams?.[id]??{},"
+        "set=async(k,v)=>{let n={dept_id:cur.dept_id??null,door:cur.door??`in`,[k]:v||null};let res=await u(`POST`,`/api/camera-dept`,{cam:id,...n});"
+        "res.ok?(t(`success`,n.dept_id?`Saved. The AI restarts on this camera (about 10 s).`:`Department removed`),R()):t(`error`,res.data.error??`Error`)};"
+        "return w.jsxs(`div`,{className:`grid grid-cols-2 gap-2 border-t border-line px-4 py-3`,children:["
+        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id??``,onChange:x=>set(`dept_id`,x.target.value),\"aria-label\":`Department`,children:["
+        "w.jsx(`option`,{value:``,children:`No department`}),(D?.departments??[]).map(x=>w.jsx(`option`,{value:x.id,children:x.name},x.id))]}),"
+        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id?cur.door??`in`:``,disabled:!cur.dept_id,onChange:x=>set(`door`,x.target.value),\"aria-label\":`Door`,children:["
+        "w.jsx(`option`,{value:``,children:`Door…`}),w.jsx(`option`,{value:`in`,children:`In (coming in)`}),w.jsx(`option`,{value:`out`,children:`Out (going out)`}),w.jsx(`option`,{value:`both`,children:`In + Out`})]}),"
+        "cur.dept_id&&!c.ai_on&&w.jsx(`p`,{className:`text-[11px] text-warn`,style:{gridColumn:`1 / -1`},children:`AI is off: this door is not counted. Turn AI on above.`})]})}"
+        # Departments page
+        "function NqDepts(){let t=fe(),[D,R]=d(`/api/departments`,5e3),[nm,setNm]=r.useState(``),[ed,setEd]=r.useState(null),[en,setEn]=r.useState(``),"
+        "add=async()=>{if(!nm.trim())return;let x=await u(`POST`,`/api/departments`,{name:nm.trim()});x.ok?(setNm(``),R(),t(`success`,`Department added`)):t(`error`,x.data.error??`Error`)},"
+        "ren=async id=>{let x=await u(`PUT`,`/api/departments/${id}`,{name:en.trim()});x.ok?(setEd(null),R()):t(`error`,x.data.error??`Error`)},"
+        "del=async(id,name)=>{if(!confirm(`Delete department ${name}? Its cameras lose this department; past reports keep their visits.`))return;let x=await u(`DELETE`,`/api/departments/${id}`);x.ok?R():t(`error`,x.data.error??`Error`)},"
+        "nc=id=>Object.values(D?.cams??{}).filter(c=>c.dept_id===id).length;"
+        "return w.jsxs(`div`,{className:`space-y-6`,children:[w.jsx(ie,{eyebrow:`Departments`,icon:`grid`,title:`Departments`,description:`Create departments, then in All cameras choose each door camera's department and whether it watches people coming in or going out.`}),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`plus`,title:`Add a department`}),w.jsx(we,{children:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:["
+        "w.jsx(`input`,{className:`field h-9 w-64 text-sm`,placeholder:`Department name, e.g. Accounts`,value:nm,maxLength:60,onChange:x=>setNm(x.target.value),onKeyDown:x=>x.key===`Enter`&&add()}),"
+        "w.jsx(j,{size:`sm`,icon:`plus`,onClick:add,children:`Add`})]})})]}),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`Departments`,count:D?.departments?.length}),w.jsx(we,{children:D?.departments?.length?w.jsx(`div`,{className:`grid grid-cols-1 gap-2`,children:D.departments.map(x=>"
+        "w.jsxs(`div`,{className:`flex flex-wrap items-center gap-3 rounded-xl bg-subtle/50 p-3 ring-1 ring-line`,children:["
+        "ed===x.id?w.jsx(`input`,{className:`field h-9 w-64 text-sm`,value:en,maxLength:60,autoFocus:!0,onChange:y=>setEn(y.target.value),onKeyDown:y=>y.key===`Enter`&&ren(x.id)}):w.jsx(`span`,{className:`flex-1 font-semibold`,children:x.name}),"
+        "w.jsx(`span`,{className:`text-xs text-muted`,children:`${nc(x.id)} camera${nc(x.id)===1?``:`s`}`}),"
+        "ed===x.id?w.jsx(j,{size:`sm`,icon:`check`,onClick:()=>ren(x.id),children:`Save`}):w.jsx(j,{size:`sm`,variant:`outline`,icon:`edit`,onClick:()=>{setEd(x.id);setEn(x.name)},children:`Rename`}),"
+        "w.jsx(j,{size:`sm`,variant:`ghost`,icon:`trash`,onClick:()=>del(x.id,x.name),children:`Delete`})]},x.id))}):w.jsx(`p`,{className:`text-sm text-muted`,children:`No departments yet. Add one above.`})})]})]})}"
+        # Department report page
+        "function NqDeptReport(){let[P]=d(`/api/dept-people`,15e3),today=wt(new Date),[who,setWho]=r.useState(``),[from,setFrom]=r.useState(today),[to,setTo]=r.useState(today),"
+        "[rep]=d(who?`/api/dept-report?person=${encodeURIComponent(who)}&from=${from}&to=${to<from?from:to}`:`/api/dept-people`,1e4),R=who&&rep?.visits&&rep.person===who?rep:null,"
+        "hm=m=>m==null?`–`:m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`,tm=x=>x?String(x).slice(11,16):`–`,"
+        "csv=()=>{let rows=[[`Date`,`Department`,`In`,`Out`,`Minutes`,`How it ended`],...R.visits.map(v=>[v.day,v.dept,tm(v.in),tm(v.out),v.minutes??``,v.how])];"
+        "let bl=new Blob([rows.map(q=>q.map(c=>`\"${String(c).replace(/\"/g,`\"\"`)}\"`).join(`,`)).join(`\\n`)],{type:`text/csv`});let a=document.createElement(`a`);a.href=URL.createObjectURL(bl);a.download=`${who} ${from} to ${to}.csv`;a.click()},"
+        "days=R?[...new Set(R.visits.map(v=>v.day))]:[],cell={padding:`8px 16px 8px 0`,textAlign:`left`};"
+        "return w.jsxs(`div`,{className:`space-y-6`,children:[w.jsx(ie,{eyebrow:`Report`,icon:`file`,title:`Department report`,description:`Pick a person and dates: which departments they were in, from when to when, how many times and for how long.`}),"
+        "w.jsx(F,{children:w.jsx(we,{children:w.jsxs(`div`,{className:`flex flex-wrap items-end gap-3`,children:["
+        "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`Person`,w.jsxs(`select`,{className:`field h-9 w-64 text-sm`,value:who,onChange:x=>setWho(x.target.value),children:["
+        "w.jsx(`option`,{value:``,children:`Choose a person…`}),(P?.people??[]).map(n=>w.jsx(`option`,{value:n,children:n},n))]})]}),"
+        "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`From`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:from,max:today,onChange:x=>x.target.value&&setFrom(x.target.value)})]}),"
+        "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`To`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:to,max:today,onChange:x=>x.target.value&&setTo(x.target.value)})]}),"
+        "R&&R.visits.length>0&&w.jsx(j,{size:`sm`,variant:`outline`,icon:`download`,onClick:csv,children:`Export CSV`})]})})}),"
+        "!who?w.jsx(`p`,{className:`text-sm text-muted`,children:`Choose a person. Only people named by face (enrolled staff) seen by a department camera appear here.`})"
+        ":!R?w.jsx(`p`,{className:`text-sm text-muted`,children:`Loading…`})"
+        ":!R.visits.length?w.jsx(`p`,{className:`text-sm text-muted`,children:`No department visits for ${who} in this period.`})"
+        ":w.jsxs(w.Fragment,{children:[w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`Summary`,description:R.from===R.to?R.from:`${R.from} to ${R.to}`}),"
+        "w.jsx(we,{children:w.jsx(`div`,{className:`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3`,children:R.summary.map(s=>w.jsxs(`div`,{className:`rounded-xl bg-subtle/50 p-4 ring-1 ring-line`,children:["
+        "w.jsx(`p`,{className:`font-semibold`,children:s.dept}),w.jsx(`p`,{className:`num text-2xl font-bold`,children:hm(s.minutes)}),"
+        "w.jsx(`p`,{className:`text-xs text-muted`,children:`${s.visits} visit${s.visits===1?``:`s`} · first in ${tm(s.first_in)} · last out ${tm(s.last_out)}`})]},s.dept))})})]}),"
+        "days.map(dy=>w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:dy,count:R.visits.filter(v=>v.day===dy).length}),w.jsx(we,{children:w.jsx(`div`,{style:{overflowX:`auto`},children:w.jsxs(`table`,{className:`w-full text-sm`,children:["
+        "w.jsx(`thead`,{children:w.jsx(`tr`,{className:`text-xs text-muted`,children:[`Department`,`In`,`Out`,`Time spent`,`How it ended`].map(h=>w.jsx(`th`,{className:`font-medium`,style:cell,children:h},h))})}),"
+        "w.jsx(`tbody`,{children:R.visits.filter(v=>v.day===dy).map((v,k)=>w.jsxs(`tr`,{className:`border-t border-line`,children:["
+        "w.jsx(`td`,{className:`font-semibold`,style:cell,children:v.dept}),w.jsx(`td`,{className:`num`,style:cell,children:tm(v.in)}),w.jsx(`td`,{className:`num`,style:cell,children:tm(v.out)}),"
+        "w.jsx(`td`,{className:`num`,style:cell,children:hm(v.minutes)}),w.jsx(`td`,{className:`text-muted`,style:cell,children:v.how})]},k))})]})})})]},dy))]})]})}"
+        "function nn({cams:e,current:t,onPick:n,tx:i}){")
+    js = one(js, "label:`AI ${t.name}`})]})]},t.key)", "label:`AI ${t.name}`})]}),w.jsx(NqCamDept,{cam:t})]},t.key)")
     js = one(js, "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},",
-                 "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},{href:`/inout`,label:`inOut`,hint:`inOutHint`,icon:`door`},")
-    js = one(js, "t.startsWith(`/camsel`)?w.jsx(tn,{}):", "t.startsWith(`/inout`)?w.jsx(NqInOut,{}):t.startsWith(`/camsel`)?w.jsx(tn,{}):")
-    js = one(js, "b={en:{offlineBadge:", "b={en:{inOut:`In / Out`,inOutHint:`Two cameras: who comes in, who goes out`,offlineBadge:")
+                 "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},{href:`/inout`,label:`inOut`,hint:`inOutHint`,icon:`door`},"
+                 "{href:`/depts`,label:`depts`,hint:`deptsHint`,icon:`grid`},{href:`/deptreport`,label:`deptReport`,hint:`deptReportHint`,icon:`file`},")
+    js = one(js, "t.startsWith(`/camsel`)?w.jsx(tn,{}):",
+                 "t.startsWith(`/inout`)?w.jsx(NqInOut,{}):t.startsWith(`/deptreport`)?w.jsx(NqDeptReport,{}):t.startsWith(`/depts`)?w.jsx(NqDepts,{}):t.startsWith(`/camsel`)?w.jsx(tn,{}):")
+    js = one(js, "b={en:{offlineBadge:", "b={en:{inOut:`In / Out`,inOutHint:`Two cameras: who comes in, who goes out`,depts:`Departments`,deptsHint:`Departments and their door cameras`,"
+                 "deptReport:`Department report`,deptReportHint:`Where a person was, from when to when`,offlineBadge:")
     # 4) page header above the content below it, so open menus are not covered by the video
     js = one(js, "w.jsxs(`header`,{className:`fade-up-lg relative`,children:",
                  "w.jsxs(`header`,{className:`fade-up-lg relative`,style:{zIndex:30},children:")
@@ -282,6 +341,107 @@ def patch_main(js):
              '  const io = getSettings().inout;\n'
              '  if (io && (io.in || io.out)) return { sql: " and ((dir = \'in\' and camera_id = ?) or (dir = \'out\' and camera_id = ?))", args: [io.in ?? "", io.out ?? ""] };\n'
              '  return { sql: "", args: [] };')
+    # Departments: list / add / rename / delete, camera -> department + door, and the per-person visit report
+    js = one(js, 'route("POST /api/identify", ({ body: b }) => {',
+             'var nqDeptDb = null;\n'
+             'function nqDept() {\n'
+             '  if (nqDeptDb === db) return;\n'
+             '  db.exec("create table if not exists departments (id text primary key, name text not null, created_at text not null default (datetime(\'now\')))");\n'
+             '  try { db.exec("alter table crossings add column dept_id text"); } catch {}\n'
+             '  nqDeptDb = db;\n'
+             '}\n'
+             'route("GET /api/departments", () => {\n'
+             '  nqDept();\n'
+             '  const camsMap = {};\n'
+             '  for (const c of cams()) if (c.settings?.dept_id) camsMap[c.id] = { dept_id: c.settings.dept_id, door: c.settings.door ?? null };\n'
+             '  return { departments: db.prepare("select id, name from departments order by name collate nocase").all(), cams: camsMap };\n'
+             '});\n'
+             'route("POST /api/departments", ({ body: b }) => {\n'
+             '  nqDept();\n'
+             '  const name = str(b.name, 60) || fail("Write a department name.");\n'
+             '  if (db.prepare("select 1 from departments where name = ? collate nocase").get(name)) fail("A department with that name already exists.");\n'
+             '  const id = "dep-" + (0, import_node_crypto.randomBytes)(5).toString("hex");\n'
+             '  db.prepare("insert into departments (id, name) values (?, ?)").run(id, name);\n'
+             '  return { ok: true, id };\n'
+             '});\n'
+             'route("PUT /api/departments/:id", ({ params, body: b }) => {\n'
+             '  nqDept();\n'
+             '  const name = str(b.name, 60) || fail("Write a department name.");\n'
+             '  if (!db.prepare("update departments set name = ? where id = ?").run(name, params.id).changes) fail("not found", 404);\n'
+             '  return { ok: true };\n'
+             '});\n'
+             'route("DELETE /api/departments/:id", async ({ params }) => {\n'
+             '  nqDept();\n'
+             '  db.prepare("delete from departments where id = ?").run(params.id);\n'
+             '  for (const r of db.prepare("select id, settings from cameras").all()) {\n'
+             '    const s = JSON.parse(r.settings || "{}");\n'
+             '    if (s.dept_id !== params.id) continue;\n'
+             '    delete s.dept_id; delete s.door;\n'
+             '    if (s.ai) { delete s.ai.count_in; delete s.ai.count_out; delete s.ai.seen; if (!Object.keys(s.ai).length) delete s.ai; }\n'
+             '    db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), r.id);\n'
+             '  }\n'
+             '  await engines.apply();\n'
+             '  return { ok: true };\n'
+             '});\n'
+             'route("POST /api/camera-dept", async ({ body: b }) => {\n'
+             '  nqDept();\n'
+             '  const cam = String(b.cam ?? "");\n'
+             '  const row = db.prepare("select settings from cameras where id = ?").get(cam) ?? fail("not found", 404);\n'
+             '  const s = JSON.parse(row.settings || "{}"), ai = s.ai ?? {};\n'
+             '  const dep = b.dept_id ? String(b.dept_id) : null;\n'
+             '  if (dep && !db.prepare("select 1 from departments where id = ?").get(dep)) fail("That department no longer exists.");\n'
+             '  const door = ["in", "out", "both"].includes(b.door) ? b.door : "in";\n'
+             '  delete ai.count_in; delete ai.count_out; delete ai.seen;\n'
+             '  if (dep) {\n'
+             '    s.dept_id = dep; s.door = door;\n'
+             '    Object.assign(ai, door === "in" ? { count_in: true, count_out: false, seen: false } : door === "out" ? { count_in: false, count_out: true, seen: false } : { count_in: true, count_out: true, seen: false });\n'
+             '  } else { delete s.dept_id; delete s.door; }\n'
+             '  if (Object.keys(ai).length) s.ai = ai; else delete s.ai;\n'
+             '  db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), cam);\n'
+             '  await engines.apply();\n'
+             '  return { ok: true };\n'
+             '});\n'
+             'route("GET /api/dept-people", () => {\n'
+             '  nqDept();\n'
+             '  return { people: db.prepare("select distinct name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };\n'
+             '});\n'
+             'route("GET /api/dept-report", ({ query: q }) => {\n'
+             '  nqDept();\n'
+             '  const person = str(q.get("person"), 80) || fail("Choose a person.");\n'
+             '  const from = DAY.test(q.get("from") ?? "") ? q.get("from") : localDay(), to = DAY.test(q.get("to") ?? "") ? q.get("to") : from;\n'
+             '  const deps = Object.fromEntries(db.prepare("select id, name from departments").all().map((d) => [d.id, d.name]));\n'
+             '  const ev = db.prepare("select at, day, dir, dept_id from crossings where name = ? and dept_id is not null and dir in (\'in\', \'out\') and day between ? and ? order by at").all(person, from, to);\n'
+             '  const T = (x) => Date.parse(String(x).replace(" ", "T")), today = localDay(), visits = [];\n'
+             '  let open = null;\n'
+             '  const close = (at, how) => { open.out = at; open.how = how; visits.push(open); open = null; };\n'
+             '  for (const e of ev) {\n'
+             '    if (open && open.day !== e.day) close(open.last, "still inside at day end");\n'
+             '    if (e.dir === "in") {\n'
+             '      if (open && open.dept_id !== e.dept_id) close(e.at, "auto-exit: seen entering " + (deps[e.dept_id] ?? "another department"));\n'
+             '      else if (open) { if (T(e.at) - T(open.last) < 12e4) { open.last = e.at; continue; } close(open.last, "exit not seen"); }\n'
+             '      open = { dept_id: e.dept_id, day: e.day, in: e.at, last: e.at };\n'
+             '    } else if (open && open.dept_id === e.dept_id) close(e.at, "left");\n'
+             '    else {\n'
+             '      if (open) close(e.at, "auto-exit: seen leaving " + (deps[e.dept_id] ?? "another department"));\n'
+             '      visits.push({ dept_id: e.dept_id, day: e.day, in: null, out: e.at, how: "entry not seen" });\n'
+             '    }\n'
+             '  }\n'
+             '  if (open) { if (open.day === today) { open.out = null; open.how = "inside now"; visits.push(open); } else close(open.last, "still inside at day end"); }\n'
+             '  for (const v of visits) {\n'
+             '    v.dept = deps[v.dept_id] ?? "(deleted department)";\n'
+             '    v.minutes = v.in && v.out ? Math.round((T(v.out) - T(v.in)) / 6e4) : v.in ? Math.round((Date.now() - T(v.in)) / 6e4) : null;\n'
+             '    delete v.last;\n'
+             '  }\n'
+             '  const sum = {};\n'
+             '  for (const v of visits) {\n'
+             '    const s = sum[v.dept] ??= { dept: v.dept, visits: 0, minutes: 0, first_in: null, last_out: null };\n'
+             '    s.visits++; s.minutes += v.minutes ?? 0;\n'
+             '    if (v.in && (!s.first_in || v.in < s.first_in)) s.first_in = v.in;\n'
+             '    if (v.out && (!s.last_out || v.out > s.last_out)) s.last_out = v.out;\n'
+             '  }\n'
+             '  return { person, from, to, visits, summary: Object.values(sum) };\n'
+             '});\n'
+             'route("POST /api/identify", ({ body: b }) => {')
     # In / Out page: which camera counts people coming in and which people going out (OUT camera: outward only)
     js = one(js, 'route("POST /api/identify", ({ body: b }) => {',
              'route("GET /api/inout", () => getSettings().inout ?? { in: null, out: null });\n'
@@ -292,6 +452,7 @@ def patch_main(js):
              '  for (const id of [inId, outId]) if (id && !cams().find((c) => c.id === id)?.ai_on) fail("Only a camera with AI on can be chosen. Turn AI on for it in All cameras first.");\n'
              '  for (const r of db.prepare("select id, settings from cameras").all()) {\n'
              '    const s = JSON.parse(r.settings || "{}"), ai = s.ai ?? {};\n'
+             '    if (s.dept_id) continue;\n'
              '    delete ai.count_out; delete ai.count_in; delete ai.seen;\n'
              '    if (r.id === outId) Object.assign(ai, { count_out: true, count_in: false, seen: false });\n'
              '    if (r.id === inId) Object.assign(ai, { count_out: false, count_in: true, seen: false });\n'
@@ -366,6 +527,11 @@ def patch_main(js):
                  "                }\n"
                  "              }\n"
                  "            } catch {")
+    # every imported crossing remembers the department its camera belonged to at that moment
+    js = one(js, '              if (r.dir === "in" && r.pid != null) {\n',
+             '              { const dpt = cams().find((c) => c.id === id)?.settings?.dept_id ?? null;\n'
+             '                if (dpt) { nqDept(); db.prepare("update crossings set dept_id = ? where id = ?").run(dpt, `${id}:${r.id}`); } }\n'
+             '              if (r.dir === "in" && r.pid != null) {\n')
     return js
 
 

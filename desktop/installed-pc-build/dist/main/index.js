@@ -8007,6 +8007,8 @@ var EngineManager = class {
                 photo,
                 frame
               });
+              { const dpt = cams().find((c) => c.id === id)?.settings?.dept_id ?? null;
+                if (dpt) { nqDept(); db.prepare("update crossings set dept_id = ? where id = ?").run(dpt, `${id}:${r.id}`); } }
               if (r.dir === "in" && r.pid != null) {
                 const t0 = Date.parse(String(r.at).replace(" ", "T"));
                 for (const sr of db.prepare("select id, at from crossings where camera_id = ? and day = ? and dir = 'seen' and pid = ?").all(id, day, r.pid)) {
@@ -8393,6 +8395,104 @@ route("DELETE /api/staff/:id/photos/:file", ({ params }) => {
   writeStaffIndex();
   return { ok: true };
 });
+var nqDeptDb = null;
+function nqDept() {
+  if (nqDeptDb === db) return;
+  db.exec("create table if not exists departments (id text primary key, name text not null, created_at text not null default (datetime('now')))");
+  try { db.exec("alter table crossings add column dept_id text"); } catch {}
+  nqDeptDb = db;
+}
+route("GET /api/departments", () => {
+  nqDept();
+  const camsMap = {};
+  for (const c of cams()) if (c.settings?.dept_id) camsMap[c.id] = { dept_id: c.settings.dept_id, door: c.settings.door ?? null };
+  return { departments: db.prepare("select id, name from departments order by name collate nocase").all(), cams: camsMap };
+});
+route("POST /api/departments", ({ body: b }) => {
+  nqDept();
+  const name = str(b.name, 60) || fail("Write a department name.");
+  if (db.prepare("select 1 from departments where name = ? collate nocase").get(name)) fail("A department with that name already exists.");
+  const id = "dep-" + (0, import_node_crypto.randomBytes)(5).toString("hex");
+  db.prepare("insert into departments (id, name) values (?, ?)").run(id, name);
+  return { ok: true, id };
+});
+route("PUT /api/departments/:id", ({ params, body: b }) => {
+  nqDept();
+  const name = str(b.name, 60) || fail("Write a department name.");
+  if (!db.prepare("update departments set name = ? where id = ?").run(name, params.id).changes) fail("not found", 404);
+  return { ok: true };
+});
+route("DELETE /api/departments/:id", async ({ params }) => {
+  nqDept();
+  db.prepare("delete from departments where id = ?").run(params.id);
+  for (const r of db.prepare("select id, settings from cameras").all()) {
+    const s = JSON.parse(r.settings || "{}");
+    if (s.dept_id !== params.id) continue;
+    delete s.dept_id; delete s.door;
+    if (s.ai) { delete s.ai.count_in; delete s.ai.count_out; delete s.ai.seen; if (!Object.keys(s.ai).length) delete s.ai; }
+    db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), r.id);
+  }
+  await engines.apply();
+  return { ok: true };
+});
+route("POST /api/camera-dept", async ({ body: b }) => {
+  nqDept();
+  const cam = String(b.cam ?? "");
+  const row = db.prepare("select settings from cameras where id = ?").get(cam) ?? fail("not found", 404);
+  const s = JSON.parse(row.settings || "{}"), ai = s.ai ?? {};
+  const dep = b.dept_id ? String(b.dept_id) : null;
+  if (dep && !db.prepare("select 1 from departments where id = ?").get(dep)) fail("That department no longer exists.");
+  const door = ["in", "out", "both"].includes(b.door) ? b.door : "in";
+  delete ai.count_in; delete ai.count_out; delete ai.seen;
+  if (dep) {
+    s.dept_id = dep; s.door = door;
+    Object.assign(ai, door === "in" ? { count_in: true, count_out: false, seen: false } : door === "out" ? { count_in: false, count_out: true, seen: false } : { count_in: true, count_out: true, seen: false });
+  } else { delete s.dept_id; delete s.door; }
+  if (Object.keys(ai).length) s.ai = ai; else delete s.ai;
+  db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), cam);
+  await engines.apply();
+  return { ok: true };
+});
+route("GET /api/dept-people", () => {
+  nqDept();
+  return { people: db.prepare("select distinct name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };
+});
+route("GET /api/dept-report", ({ query: q }) => {
+  nqDept();
+  const person = str(q.get("person"), 80) || fail("Choose a person.");
+  const from = DAY.test(q.get("from") ?? "") ? q.get("from") : localDay(), to = DAY.test(q.get("to") ?? "") ? q.get("to") : from;
+  const deps = Object.fromEntries(db.prepare("select id, name from departments").all().map((d) => [d.id, d.name]));
+  const ev = db.prepare("select at, day, dir, dept_id from crossings where name = ? and dept_id is not null and dir in ('in', 'out') and day between ? and ? order by at").all(person, from, to);
+  const T = (x) => Date.parse(String(x).replace(" ", "T")), today = localDay(), visits = [];
+  let open = null;
+  const close = (at, how) => { open.out = at; open.how = how; visits.push(open); open = null; };
+  for (const e of ev) {
+    if (open && open.day !== e.day) close(open.last, "still inside at day end");
+    if (e.dir === "in") {
+      if (open && open.dept_id !== e.dept_id) close(e.at, "auto-exit: seen entering " + (deps[e.dept_id] ?? "another department"));
+      else if (open) { if (T(e.at) - T(open.last) < 12e4) { open.last = e.at; continue; } close(open.last, "exit not seen"); }
+      open = { dept_id: e.dept_id, day: e.day, in: e.at, last: e.at };
+    } else if (open && open.dept_id === e.dept_id) close(e.at, "left");
+    else {
+      if (open) close(e.at, "auto-exit: seen leaving " + (deps[e.dept_id] ?? "another department"));
+      visits.push({ dept_id: e.dept_id, day: e.day, in: null, out: e.at, how: "entry not seen" });
+    }
+  }
+  if (open) { if (open.day === today) { open.out = null; open.how = "inside now"; visits.push(open); } else close(open.last, "still inside at day end"); }
+  for (const v of visits) {
+    v.dept = deps[v.dept_id] ?? "(deleted department)";
+    v.minutes = v.in && v.out ? Math.round((T(v.out) - T(v.in)) / 6e4) : v.in ? Math.round((Date.now() - T(v.in)) / 6e4) : null;
+    delete v.last;
+  }
+  const sum = {};
+  for (const v of visits) {
+    const s = sum[v.dept] ??= { dept: v.dept, visits: 0, minutes: 0, first_in: null, last_out: null };
+    s.visits++; s.minutes += v.minutes ?? 0;
+    if (v.in && (!s.first_in || v.in < s.first_in)) s.first_in = v.in;
+    if (v.out && (!s.last_out || v.out > s.last_out)) s.last_out = v.out;
+  }
+  return { person, from, to, visits, summary: Object.values(sum) };
+});
 route("GET /api/inout", () => getSettings().inout ?? { in: null, out: null });
 route("POST /api/inout", async ({ body: b }) => {
   const ids = new Set(cams().map((c) => c.id));
@@ -8401,6 +8501,7 @@ route("POST /api/inout", async ({ body: b }) => {
   for (const id of [inId, outId]) if (id && !cams().find((c) => c.id === id)?.ai_on) fail("Only a camera with AI on can be chosen. Turn AI on for it in All cameras first.");
   for (const r of db.prepare("select id, settings from cameras").all()) {
     const s = JSON.parse(r.settings || "{}"), ai = s.ai ?? {};
+    if (s.dept_id) continue;
     delete ai.count_out; delete ai.count_in; delete ai.seen;
     if (r.id === outId) Object.assign(ai, { count_out: true, count_in: false, seen: false });
     if (r.id === inId) Object.assign(ai, { count_out: false, count_in: true, seen: false });
