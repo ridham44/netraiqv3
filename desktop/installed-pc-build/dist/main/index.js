@@ -8493,6 +8493,15 @@ route("GET /api/dept-report", ({ query: q }) => {
   }
   return { person, from, to, visits, summary: Object.values(sum) };
 });
+route("POST /api/inout-dept", ({ body: b }) => {
+  nqDept();
+  const dep = String(b.dept ?? "");
+  if (!db.prepare("select 1 from departments where id = ?").get(dep)) fail("Choose a department.");
+  const cs = cams().filter((c) => c.settings?.dept_id === dep);
+  const inC = cs.find((c) => c.settings.door !== "out"), outC = cs.find((c) => c.settings.door === "out");
+  setSetting("inout", { in: inC?.id ?? null, out: outC?.id ?? null, dept: dep });
+  return { ok: true };
+});
 route("GET /api/inout", () => getSettings().inout ?? { in: null, out: null });
 route("POST /api/inout", async ({ body: b }) => {
   const ids = new Set(cams().map((c) => c.id));
@@ -8598,6 +8607,7 @@ function camFilter(q) {
   const cam = q.get("cam");
   if (cam && cam !== "all") return { sql: " and camera_id = ?", args: [cam] };
   const io = getSettings().inout;
+  if (io && io.dept) { nqDept(); return { sql: " and dept_id = ?", args: [io.dept] }; }
   if (io && (io.in || io.out)) return { sql: " and ((dir = 'in' and camera_id = ?) or (dir = 'out' and camera_id = ?))", args: [io.in ?? "", io.out ?? ""] };
   return { sql: "", args: [] };
 }

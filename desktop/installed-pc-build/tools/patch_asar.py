@@ -218,23 +218,24 @@ def patch_js(js):
     # 16) In / Out page: one IN camera (people coming in) + one OUT camera (people going out), side by side
     js = one(js, "function nn({cams:e,current:t,onPick:n,tx:i}){",
         "function NqInOut(){let tx=(k,n={})=>Object.entries(n).reduce((s,[a,b])=>s.replace(`{${a}}`,String(b)),St.en[k]??k),t=fe(),"
-        "[sel,setCfg]=r.useState(null),[busy,setBusy]=r.useState(!1),[io]=d(`/api/inout`,5e3),cfg=sel??io??{in:null,out:null};"
-        "let[list]=d(`/api/camview`,1e4),cams=list?.cameras??[],ok=x=>x&&cams.some(c=>c.id===x),inId=ok(cfg.in)?cfg.in:null,outId=ok(cfg.out)?cfg.out:null,day=wt(new Date),"
+        "[selDep,setSelDep]=r.useState(null),[io]=d(`/api/inout`,5e3),[DP]=d(`/api/departments`,5e3),deps=DP?.departments??[],"
+        "dep=(x=>x&&deps.some(q=>q.id===x)?x:null)(selDep??io?.dept),depCams=Object.entries(DP?.cams??{}).filter(([,v])=>v.dept_id===dep);"
+        "let[list]=d(`/api/camview`,1e4),cams=list?.cameras??[],ok=x=>x&&cams.some(c=>c.id===x),"
+        "inId=(x=>ok(x)?x:null)(depCams.find(([,v])=>v.door!==`out`)?.[0]),outId=(x=>ok(x)?x:null)(depCams.find(([,v])=>v.door===`out`)?.[0]),day=wt(new Date),"
         "[fi,mi]=d(`/api/camview?cam=${inId??``}&day=${day}&dir=in`,2e3),[fo,mo]=d(`/api/camview?cam=${outId??``}&day=${day}&dir=out`,2e3),[h]=d(`/api/live`,1e3),"
         "[g,_]=r.useState([]),S=()=>l(`/api/staff`).then(e=>e&&_(e.staff.sort((a,b)=>a.name.localeCompare(b.name))));r.useEffect(()=>{S()},[]);"
         "let[v,y]=r.useState(null),[flt,setFlt]=r.useState(`all`),"
-        "pick=async(role,id)=>{let n={...cfg,[role]:id||null};if(n.in&&n.in===n.out){t(`error`,`Choose two different cameras for IN and OUT.`);return}"
-        "setCfg(n);setBusy(!0);let res=await u(`POST`,`/api/inout`,n);setBusy(!1);res.ok?t(`success`,`Saved. The AI restarts on the chosen cameras (about 10 s).`):t(`error`,res.data.error??`Error`)},"
+        "pickDep=async id=>{setSelDep(id||null);if(!id)return;let res=await u(`POST`,`/api/inout-dept`,{dept:id});res.ok||t(`error`,res.data.error??`Error`)},"
+        "camName=id=>cams.find(c=>c.id===id)?.name,"
         "live=id=>h?.cameras?.find(c=>c.id===id)?.live,"
         "col=(role,id,f,m)=>{let cam=id&&f?.cam?.id===id?f.cam:null,L=live(id),isIn=role===`in`,tone=isIn?`#257de0`:`#f47230`;"
         "return w.jsxs(`div`,{className:`space-y-4`,children:["
         "w.jsxs(`div`,{className:`card flex flex-wrap items-center gap-3 p-4`,children:["
         "w.jsx(`span`,{className:`grid h-10 w-10 shrink-0 place-items-center rounded-xl`,style:{background:`color-mix(in srgb, ${tone} 14%, var(--tint))`,color:tone},children:w.jsx(O,{name:isIn?`arrowRight`:`logout`,size:18})}),"
         "w.jsxs(`div`,{className:`min-w-0 flex-1`,children:[w.jsx(`p`,{className:`text-xs font-semibold text-muted`,style:{marginBottom:`4px`},children:isIn?`IN camera: people coming in`:`OUT camera: people going out`}),"
-        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,disabled:busy,value:id??``,onChange:x=>pick(role,x.target.value),children:["
-        "w.jsx(`option`,{value:``,children:`Choose a camera…`}),cams.filter(c=>c.ai_on||c.id===id).map(c=>w.jsx(`option`,{value:c.id,children:c.name+(c.ai?``:c.ai_on?` (AI starting)`:` (AI off)`)},c.id))]}),"
-        "list&&!cams.some(c=>c.ai_on)&&w.jsx(`p`,{className:`text-xs text-warn`,style:{marginTop:`4px`},children:`No camera has AI on. Turn AI on for a camera in All cameras first.`})]})]}),"
-        "cam?w.jsx(rn,{cam:cam,tx:tx}):w.jsx(`div`,{className:`card grid aspect-video place-items-center text-sm text-muted`,children:id?`Loading…`:`Choose the ${isIn?`IN`:`OUT`} camera above`}),"
+        "id?w.jsxs(`p`,{className:`text-base font-semibold`,children:[camName(id),cams.find(c=>c.id===id)?.ai?null:w.jsx(`span`,{className:`text-xs font-normal text-warn`,children:`  AI is off: turn it on in All cameras`})]})"
+        ":w.jsx(`p`,{className:`text-sm text-muted`,children:dep?`No ${isIn?`In`:`Out`} camera in this department: set one in All cameras (Department + ${isIn?`In`:`Out`}).`:`Choose a department above.`})]})]}),"
+        "cam?w.jsx(rn,{cam:cam,tx:tx}):w.jsx(`div`,{className:`card grid aspect-video place-items-center text-sm text-muted`,children:id?`Loading…`:dep?`No ${isIn?`In`:`Out`} camera`:`Choose a department`}),"
         "cam&&w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[w.jsx(j,{size:`sm`,variant:`outline`,icon:`edit`,onClick:()=>p(`/counter/lines?cam=${cam.id}`),children:cam.count_lines.length?`Edit line`:`Draw line`}),"
         "!cam.count_lines.length&&w.jsx(`span`,{className:`text-xs text-warn`,children:`Draw the counting line, arrow pointing inside.`})]}),"
         "w.jsxs(`div`,{className:`grid grid-cols-1 gap-3 sm:grid-cols-2`,children:["
@@ -244,7 +245,10 @@ def patch_js(js):
         "ents=[...(inId&&fi?.cam?.id===inId?fi.entries.map(x=>({...x,_cam:fi.cam.name})):[]),...(outId&&fo?.cam?.id===outId?fo.entries.map(x=>({...x,_cam:fo.cam.name})):[])]"
         ".filter(x=>flt===`all`||x.dir===flt).sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0);"
         "return w.jsxs(`div`,{className:`space-y-6`,children:["
-        "w.jsx(ie,{eyebrow:`Two cameras`,icon:`door`,title:`In / Out`,description:`One camera counts people coming in, the other people going out. Choose each camera, then draw its counting line with the arrow pointing inside.`}),"
+        "w.jsx(ie,{eyebrow:`Department`,icon:`door`,title:`In / Out`,description:`Choose a department: its In camera counts people coming in, its Out camera people going out (set in All cameras). Draw each counting line with the arrow pointing inside.`,"
+        "actions:w.jsxs(`select`,{className:`field h-10 w-64 text-sm`,value:dep??``,onChange:x=>pickDep(x.target.value),\"aria-label\":`Department`,children:["
+        "w.jsx(`option`,{value:``,children:deps.length?`Choose a department…`:`No departments yet`}),deps.map(q=>w.jsx(`option`,{value:q.id,children:q.name},q.id))]})}),"
+        "DP&&!deps.length&&w.jsxs(`p`,{className:`text-sm text-warn`,children:[`No departments yet. `,w.jsx(`a`,{href:`#/depts`,className:`underline`,children:`Create one in Departments`}),`, then set its In and Out cameras in All cameras.`]}),"
         "w.jsxs(`div`,{className:`grid grid-cols-1 gap-6 2xl:grid-cols-2`,children:[col(`in`,inId,fi,mi),col(`out`,outId,fo,mo)]}),"
         "w.jsx(`hr`,{className:`border-t-2 border-line`,\"aria-hidden\":`true`}),"
         "w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:`People`,description:`Who came in (IN camera) and who went out (OUT camera) today, newest first. Say who they are to teach the AI.`,count:ents.length,"
@@ -339,6 +343,7 @@ def patch_main(js):
     js = one(js, '  return cam && cam !== "all" ? { sql: " and camera_id = ?", args: [cam] } : { sql: "", args: [] };',
              '  if (cam && cam !== "all") return { sql: " and camera_id = ?", args: [cam] };\n'
              '  const io = getSettings().inout;\n'
+             '  if (io && io.dept) { nqDept(); return { sql: " and dept_id = ?", args: [io.dept] }; }\n'
              '  if (io && (io.in || io.out)) return { sql: " and ((dir = \'in\' and camera_id = ?) or (dir = \'out\' and camera_id = ?))", args: [io.in ?? "", io.out ?? ""] };\n'
              '  return { sql: "", args: [] };')
     # Departments: list / add / rename / delete, camera -> department + door, and the per-person visit report
@@ -440,6 +445,18 @@ def patch_main(js):
              '    if (v.out && (!s.last_out || v.out > s.last_out)) s.last_out = v.out;\n'
              '  }\n'
              '  return { person, from, to, visits, summary: Object.values(sum) };\n'
+             '});\n'
+             'route("POST /api/identify", ({ body: b }) => {')
+    # In / Out page by department: remember the chosen department (counts then come from that department)
+    js = one(js, 'route("POST /api/identify", ({ body: b }) => {',
+             'route("POST /api/inout-dept", ({ body: b }) => {\n'
+             '  nqDept();\n'
+             '  const dep = String(b.dept ?? "");\n'
+             '  if (!db.prepare("select 1 from departments where id = ?").get(dep)) fail("Choose a department.");\n'
+             '  const cs = cams().filter((c) => c.settings?.dept_id === dep);\n'
+             '  const inC = cs.find((c) => c.settings.door !== "out"), outC = cs.find((c) => c.settings.door === "out");\n'
+             '  setSetting("inout", { in: inC?.id ?? null, out: outC?.id ?? null, dept: dep });\n'
+             '  return { ok: true };\n'
              '});\n'
              'route("POST /api/identify", ({ body: b }) => {')
     # In / Out page: which camera counts people coming in and which people going out (OUT camera: outward only)
