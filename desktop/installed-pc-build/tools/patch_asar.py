@@ -193,9 +193,9 @@ def patch_js(js):
     js = one(js, "children:w.jsx(ie,{eyebrow:e(`title`),", "children:w.jsx(ie,{noRefresh:!0,eyebrow:e(`title`),")
     # 14) Entry page People list: "Delete all" (what the list shows: this day and filter) + up-to-date description
     js = one(js, "actions:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[w.jsx(me,{value:a,onChange:o,",
-                 "actions:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[f?.entries.length?w.jsx(j,{size:`sm`,variant:`outline`,icon:`trash`,"
-                 "onClick:async()=>{if(!confirm(`Delete all ${f.entries.length} entries shown here? They are also removed from the counts. This cannot be undone.`))return;"
-                 "let r=await u(`POST`,`/api/counter/delete-all`,{ids:f.entries.map(x=>x.id)});r.ok?t(`success`,`Deleted ${r.data.deleted}`):t(`error`,r.data.error??`Error`);m()},"
+                 "actions:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[FE.length?w.jsx(j,{size:`sm`,variant:`outline`,icon:`trash`,"
+                 "onClick:async()=>{if(!confirm(`Delete all ${FE.length} entries shown here? They are also removed from the counts. This cannot be undone.`))return;"
+                 "let r=await u(`POST`,`/api/counter/delete-all`,{ids:FE.map(x=>x.id)});r.ok?t(`success`,`Deleted ${r.data.deleted}`):t(`error`,r.data.error??`Error`);m()},"
                  "children:`Delete all`}):null,w.jsx(me,{value:a,onChange:o,")
     js = one(js, "listDesc:`Everyone the camera saw (Seen) and who crossed the line (Came in / Went out), with a picture and the time. Say who they are to teach the AI.`",
                  "listDesc:`Everyone who came in (and people seen inside without crossing the line), with a picture and the time. Say who they are to teach the AI.`")
@@ -325,6 +325,19 @@ def patch_js(js):
                  "t.startsWith(`/inout`)?w.jsx(NqInOut,{}):t.startsWith(`/deptreport`)?w.jsx(NqDeptReport,{}):t.startsWith(`/depts`)?w.jsx(NqDepts,{}):t.startsWith(`/camsel`)?w.jsx(tn,{}):")
     js = one(js, "b={en:{offlineBadge:", "b={en:{inOut:`In / Out`,inOutHint:`Two cameras: who comes in, who goes out`,depts:`Departments`,deptsHint:`Departments and their door cameras`,"
                  "deptReport:`Department report`,deptReportHint:`Where a person was, from when to when`,offlineBadge:")
+    # 20) Camera selection People list: All / Known / Unknown (by name) instead of All / Seen / Came in; no Today / Yesterday
+    js = one(js, "[f,m]=d(`/api/camview?cam=${n??``}&day=${s}&dir=${a}`,2e3)", "[f,m]=d(`/api/camview?cam=${n??``}&day=${s}&dir=all`,2e3)")
+    js = one(js, "IN=h?.cameras?.find(e=>e.id===C?.id)?.live?.incoming??[],",
+                 "IN=h?.cameras?.find(e=>e.id===C?.id)?.live?.incoming??[],FE=(f?.entries??[]).filter(x=>a===`all`||(a===`known`?!!x.name:!x.name)),")
+    js = one(js, "options:[{value:`all`,label:e(`all`)},{value:`seen`,label:e(`seen`)},{value:`in`,label:e(`in`)}]",
+                 "options:[{value:`all`,label:`All`},{value:`known`,label:`Known`},{value:`unknown`,label:`Unknown`}]")
+    js = one(js, "w.jsx(me,{value:s===O?`t`:s===Tt(O,-1)?`y`:`x`,onChange:e=>e!==`x`&&c(e===`t`?O:Tt(O,-1)),options:[{value:`t`,label:e(`today`)},{value:`y`,label:e(`yesterday`)}]}),", "")
+    js = one(js, "count:f?.entries.length,", "count:FE.length,")
+    js = one(js, "w.jsx(we,{children:f?.entries.length?w.jsx(`div`,{className:`grid grid-cols-1 gap-3`,children:f.entries.map(",
+                 "w.jsx(we,{children:FE.length?w.jsx(`div`,{className:`grid grid-cols-1 gap-3`,children:FE.map(")
+    # 21) person cards: the photo badge just says "Seen" (Went out stays for an OUT camera)
+    js = one(js, "w.jsx(`span`,{className:`h-2 w-2 rounded-full`,style:{background:e.dir===`in`?`#338ced`:e.dir===`out`?`#e76624`:`#a1a1aa`}}),i(e.dir)]",
+                 "w.jsx(`span`,{className:`h-2 w-2 rounded-full`,style:{background:e.dir===`out`?`#e76624`:`#a1a1aa`}}),e.dir===`out`?i(`out`):`Seen`]")
     # 4) page header above the content below it, so open menus are not covered by the video
     js = one(js, "w.jsxs(`header`,{className:`fade-up-lg relative`,children:",
                  "w.jsxs(`header`,{className:`fade-up-lg relative`,style:{zIndex:30},children:")
