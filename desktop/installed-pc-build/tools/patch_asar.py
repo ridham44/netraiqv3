@@ -315,8 +315,10 @@ def patch_js(js):
         "function nn({cams:e,current:t,onPick:n,tx:i}){")
     js = one(js, "label:`AI ${t.name}`})]})]},t.key)", "label:`AI ${t.name}`})]}),w.jsx(NqCamDept,{cam:t})]},t.key)")
     js = one(js, "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},",
-                 "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},{href:`/inout`,label:`inOut`,hint:`inOutHint`,icon:`door`},"
+                 "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},"
                  "{href:`/depts`,label:`depts`,hint:`deptsHint`,icon:`grid`},{href:`/deptreport`,label:`deptReport`,hint:`deptReportHint`,icon:`file`},")
+    # 18) sidebar: hide In / Out, People counter and Camera analysis (pages stay; the line editor lives under /counter)
+    js = one(js, "{href:`/live`,label:`liveAnalysis`,hint:`liveAnalysisHint`,icon:`activity`},{href:`/counter`,label:`counter`,hint:`counterHint`,icon:`door`},", "")
     js = one(js, "t.startsWith(`/camsel`)?w.jsx(tn,{}):",
                  "t.startsWith(`/inout`)?w.jsx(NqInOut,{}):t.startsWith(`/deptreport`)?w.jsx(NqDeptReport,{}):t.startsWith(`/depts`)?w.jsx(NqDepts,{}):t.startsWith(`/camsel`)?w.jsx(tn,{}):")
     js = one(js, "b={en:{offlineBadge:", "b={en:{inOut:`In / Out`,inOutHint:`Two cameras: who comes in, who goes out`,depts:`Departments`,deptsHint:`Departments and their door cameras`,"
