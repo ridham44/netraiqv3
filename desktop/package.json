@@ -1,0 +1,40 @@
+{
+  "name": "netraiq-offline",
+  "productName": "NetraIQ Offline",
+  "version": "1.0.2",
+  "private": true,
+  "description": "NetraIQ Offline: camera AI for one office PC. Runs without internet.",
+  "author": "Hyphen Labs",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "rebuild": "electron-rebuild -f -w better-sqlite3",
+    "engine:prepare": "powershell -ExecutionPolicy Bypass -File scripts/prepare-engine.ps1",
+    "dist": "node scripts/build.mjs && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "@fontsource/noto-sans-gujarati": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

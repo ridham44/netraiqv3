@@ -1,0 +1,75 @@
+# ---- secrets (never commit) ----
+**/.env
+**/.env.*
+!**/.env.example
+**/cloud.yaml
+**/camera.secret
+*.pem
+*.key
+*.secret
+
+# ---- node / next ----
+**/node_modules/
+**/.next/
+**/.vercel/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- python ----
+**/.venv/
+**/venv/
+**/__pycache__/
+*.pyc
+
+# ---- ML model weights & runtime data (large / not source) ----
+**/models/
+*.pt
+*.onnx
+*.npy
+cabin/identity_data/
+cabin/heatmap_data/
+cabin/table_refs/
+cabin/recordings/
+
+# ---- media / recordings (large) ----
+*.mp4
+*.avi
+*.mov
+
+# ---- backups & logs ----
+*.bak
+*.bak-*
+*.log
+backups/
+
+# ---- personal / non-code (kept out of a public repo) ----
+photos/
+linkdin/
+youtube/
+
+# ---- os ----
+.DS_Store
+Thumbs.db
+
+# ML training datasets (huge, regenerable)
+cabin/training/
+cabin/bench/
+finetune/*
+!finetune/*.py
+!finetune/*.sh
+!finetune/kaggle/
+finetune/kaggle/*
+!finetune/kaggle/kernel/
+
+.env
+
+# ---- built installers / published downloads ----
+deploy/edge/windows/Output/
+downloads/
+
+# Firebase service account keys (push notifications): never commit; they go in the server .env as base64
+*firebase-adminsdk*.json
+*service-account*.json
+
+# demo videos (local only, never pushed)
+video/

@@ -1,0 +1,11 @@
+.venv
+__pycache__/
+*.pyc
+models/
+logs/
+identity_data/
+reid_data/
+recordings/
+data/posture/
+data/activity/
+runs/

@@ -1,0 +1,11 @@
+# Extra timed AI sessions (edge app, edge/src/reports). Lunch needs nothing here: every camera with the area type
+# "Kitchen / lunch area" and lunch times (Setup > camera) gets its session automatically (AI from 15 minutes before
+# to 5 minutes after, Monday to Saturday) and a lunch report.
+# A session here runs the AI on `cams` instead of the usual cameras in its window and switches back afterwards:
+#   - name: conference
+#     days: [mon, tue, wed, thu, fri]          # or dates: ["2026-12-20"]
+#     from: "15:00"
+#     to: "16:00"
+#     cams: [ch07]                             # chNN, or a camera's id or name
+#     report: {from: "15:00", to: "16:00", kind: conference}
+sessions: []

@@ -1,0 +1,8 @@
+# Optional site tuning per camera, merged into its AI settings (data/slots/<camera>/cabin.yaml) after the camera's
+# area type and before the camera's own AI settings from the website (settings.ai). Normally empty: the area type
+# (Setup > camera > Area type) sets what the AI looks for, and a camera's zones / special settings are stored with the
+# camera on the website. Keys: chNN (channel NN of the NVR), or a camera's id or name. Example:
+#
+# ch09:
+#   table_monitor:
+#     eating_check_every_s: 3.0

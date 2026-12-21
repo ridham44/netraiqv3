@@ -1,0 +1,14 @@
+# Use an existing PostgreSQL instead of the db container. In .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
+#   DATABASE_URL=postgresql://user:password@host:5432/netraiq     (no ?sslmode=..., use DATABASE_SSL)
+#   DATABASE_SSL=require                                           (encrypted; "verify" also checks the certificate)
+# The database must exist and the user must be able to create tables in it; the website creates and updates its
+# tables at start-up.
+services:
+  db:
+    profiles: ["local-db"]          # not started
+  web:
+    depends_on: !reset {}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      DATABASE_SSL: ${DATABASE_SSL:-require}

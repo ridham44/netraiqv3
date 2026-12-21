@@ -1,0 +1,25 @@
+{
+  "name": "netraiq-edge",
+  "version": "2.0.0",
+  "private": true,
+  "description": "NetraIQ edge app: runs the camera AI on an office PC or Raspberry Pi 5 and sends the results to the NetraIQ server",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "status": "node dist/cli/cli.js status",
+    "check": "node dist/cli/cli.js check",
+    "report": "node dist/cli/cli.js report"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "name": "netraiq-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=../.env node_modules/next/dist/bin/next dev",
+    "build": "next build",
+    "start": "node --env-file-if-exists=../.env node_modules/next/dist/bin/next start",
+    "lint": "eslint",
+    "test:e2e": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0",
+    "next": "15.5.29",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.23.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "recharts": "^2.15.4",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "15.5.29",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "postcss": "^8.5.35"
+  },
+  "description": "NetraIQ: website + API (Next.js) on PostgreSQL",
+  "engines": {
+    "node": ">=22.9"
+  }
+}

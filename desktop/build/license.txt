@@ -1,0 +1,14 @@
+NetraIQ Offline - Hyphen Labs
+
+This build is for evaluation and internal pilots. It is NOT FOR SALE until the model licences below are settled.
+
+Third-party AI models shipped with this program (see engine\LICENSES-MODELS.md):
+ - Ultralytics YOLO11 pose and object models, and the posture / activity classifiers trained with Ultralytics:
+   AGPL-3.0. A closed-source commercial product needs an Ultralytics Enterprise licence.
+ - posture_cls / activity_cls training datasets: licences to be confirmed before sale.
+ - Google MediaPipe face landmarker and gesture recogniser: Apache-2.0.
+ - MoViNet-A0 (TensorFlow Hub): Apache-2.0.
+ - OpenCV Zoo YuNet face detector: MIT. SFace face recogniser: Apache-2.0.
+ - AuraFace (fal.ai): Apache-2.0. YouTu person re-identification (OpenCV Zoo): Apache-2.0.
+
+The program runs entirely on this PC. It does not use the internet.

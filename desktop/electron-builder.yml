@@ -1,0 +1,39 @@
+# Installer: NetraIQ-Offline-Setup-<version>.exe (NSIS), Windows 10/11 64-bit. Run scripts/prepare-engine.ps1 first.
+appId: in.hyphenlabs.netraiq.offline
+productName: NetraIQ Offline
+copyright: Hyphen Labs
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+  - "!**/*.map"
+# better-sqlite3 ships an N-API prebuild that loads in Electron as-is; no native rebuild needed
+npmRebuild: false
+asarUnpack:
+  - "**/node_modules/better-sqlite3/**"
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: engine
+    to: engine
+    filter: ["*.py", "*.yaml", "*.html", "MODELS.md", "LICENSES-MODELS.md", "models/**/*"]
+  - from: python
+    to: python
+    filter: ["**/*", "!**/__pycache__/**"]
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.png
+  artifactName: NetraIQ-Offline-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: NetraIQ Offline
+  # data lives in %APPDATA%\NetraIQ Offline; the uninstaller asks before deleting it (build/installer.nsh)
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+  license: build/license.txt

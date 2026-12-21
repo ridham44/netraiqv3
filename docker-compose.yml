@@ -1,0 +1,42 @@
+# NetraIQ server: PostgreSQL + the website with its API (Next.js, one container).
+#
+#   Everything:     docker compose --env-file .env up -d --build
+#   Database only:  docker compose --env-file .env up -d db        (for local development of web/)
+#
+# The website applies the database migrations (db/migrations) by itself when it starts.
+# Edge devices (office PC / Raspberry Pi) connect to the website's address: https://<server>/api/edge/...
+
+name: netraiq
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-netraiq}
+      POSTGRES_USER: ${POSTGRES_USER:-netraiq}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      TZ: Asia/Kolkata
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # only on this machine; set DB_BIND=0.0.0.0 to reach it from elsewhere (not recommended)
+      - "${DB_BIND:-127.0.0.1}:${DB_PORT:-55440}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-netraiq} -d ${POSTGRES_DB:-netraiq}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: { context: ., dockerfile: web/Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-netraiq}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-netraiq}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+volumes:
+  pgdata:

@@ -1,0 +1,271 @@
+"""Faces: one face detector + recogniser, shared by the room's identity list (identity.py) and the staff check
+(alerts.py), plus the camera's full-resolution snapshot as a sharper source of faces.
+
+  * detector    YuNet (MIT), 5 landmarks per face
+  * recogniser  AuraFace (ArcFace ResNet-100, Apache-2.0, trained on commercially usable data):
+                models/face/auraface_glintr100.onnx; SFace (Apache-2.0) when that file is missing
+  * quality     only faces that are big enough, sharp and turned towards the camera count for naming someone or for
+                calling them unknown: a small, blurred or sideways face says little about who it is
+  * snapshot    the AI reads the NVR's small substream (704x576): faces there are 15-30 px, too small to recognise.
+                The camera's snapshot address gives the same view at full resolution (1920x1080: faces 50-150 px) in
+                well under a second, without decoding a second video stream. It is fetched only while someone in view
+                still needs a face check, at most every `every_s` seconds.
+
+Thresholds per recogniser (cosine similarity of the embeddings, -1..1) were set on recorded office footage: same person
+(one tracked person, faces seconds apart) vs different people (two people in the same picture). See tests/face_eval.md.
+"""
+import logging
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+log = logging.getLogger("faces")
+
+# same / diff: identity list (a face that agrees / disagrees with a person's earlier faces)
+# name / margin: staff check (best staff member, and how far ahead of the next one); unknown: below this = not staff
+RECOGNISERS = {
+    "auraface": {"file": "face/auraface_glintr100.onnx", "dim": 512, "same": 0.45, "diff": 0.15, "name": 0.40, "margin": 0.08, "unknown": 0.20},
+    "sface": {"file": "face/face_recognition_sface_2021dec.onnx", "dim": 128, "same": 0.40, "diff": 0.20, "name": 0.40, "margin": 0.06, "unknown": 0.30},
+}
+ARCFACE_5PT = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]], np.float32)
+
+
+class Face:
+    """One detected face: box (x, y, w, h), detector score, 5 landmarks (eyes, nose, mouth corners), all in the
+    coordinates of the picture it was found in."""
+    __slots__ = ("box", "score", "lm", "raw")
+
+    def __init__(self, raw):
+        self.raw = np.asarray(raw, np.float32)
+        self.box = self.raw[:4]
+        self.lm = self.raw[4:14].reshape(5, 2)
+        self.score = float(self.raw[14])
+
+    @property
+    def size(self):
+        return float(self.box[3])
+
+    def shifted(self, dx, dy, scale=1.0):
+        r = self.raw.copy()
+        r[:14] = r[:14] * scale
+        r[0:14:2] += dx
+        r[1:14:2] += dy
+        return Face(r)
+
+
+class FaceModel:
+    def __init__(self, base, prefer="auraface", min_score=0.7, good_px=48, good_yaw=0.35, good_blur=25.0):
+        base = Path(base)
+        models = base / "models"
+        det = models / "face/face_detection_yunet_2023mar.onnx"
+        if not det.exists():
+            raise FileNotFoundError(det)
+        self.det = cv2.FaceDetectorYN.create(str(det), "", (320, 320), min_score, 0.3, 50)
+        self.kind = prefer if (models / RECOGNISERS[prefer]["file"]).exists() else "sface"
+        spec = RECOGNISERS[self.kind]
+        if self.kind == "auraface":
+            self.net = cv2.dnn.readNetFromONNX(str(models / spec["file"]))
+        else:
+            self.net = cv2.FaceRecognizerSF.create(str(models / spec["file"]), "")
+        self.dim = spec["dim"]
+        self.same, self.diff = spec["same"], spec["diff"]
+        self.name_at, self.margin, self.unknown_below = spec["name"], spec["margin"], spec["unknown"]
+        self.good_px, self.good_yaw, self.good_blur = good_px, good_yaw, good_blur
+        self.lock = threading.Lock()                        # OpenCV nets are not safe to share between threads
+
+    # ---------------------------------------------------------------- detection
+    def detect(self, img, min_px=0):
+        """All faces in a picture (small pictures are enlarged first so YuNet sees small faces)."""
+        if img is None or img.size == 0:
+            return []
+        h, w = img.shape[:2]
+        s = 160.0 / max(h, w) if max(h, w) < 160 else 1.0
+        im = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_CUBIC) if s != 1.0 else img
+        with self.lock:
+            self.det.setInputSize((im.shape[1], im.shape[0]))
+            _, f = self.det.detect(im)
+        if f is None:
+            return []
+        out = [Face(r).shifted(0, 0, 1.0 / s) if s != 1.0 else Face(r) for r in f]
+        return [x for x in out if x.size >= min_px]
+
+    def best_in(self, crop, min_px=0):
+        """The face of the person in a person / head crop: the biggest confident face, or None."""
+        fs = self.detect(crop, min_px)
+        return max(fs, key=lambda f: f.score * f.box[2] * f.box[3]) if fs else None
+
+    # ---------------------------------------------------------------- recognition
+    def _aligned(self, img, face):
+        if self.kind == "auraface":
+            M, _ = cv2.estimateAffinePartial2D(face.lm.astype(np.float32), ARCFACE_5PT, method=cv2.LMEDS)
+            if M is None:
+                return None
+            return cv2.warpAffine(img, M, (112, 112), borderValue=0)
+        return self.net.alignCrop(img, face.raw)
+
+    def embed(self, img, face, aligned=None):
+        """Unit-length embedding of a face, or None."""
+        with self.lock:
+            al = aligned if aligned is not None else self._aligned(img, face)
+            if al is None:
+                return None
+            if self.kind == "auraface":
+                self.net.setInput(cv2.dnn.blobFromImage(al, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True))
+                e = self.net.forward().ravel()
+            else:
+                e = self.net.feature(al).ravel()
+        n = float(np.linalg.norm(e))
+        return (e / n).astype(np.float32) if n > 0 else None
+
+    def quality(self, img, face):
+        """(good, info): good = big, sharp and frontal enough to say who it is; info for logs and face photos."""
+        re, le, no = face.lm[0], face.lm[1], face.lm[2]
+        eye = float(np.linalg.norm(le - re)) + 1e-6
+        yaw = abs(float(no[0] - (re[0] + le[0]) / 2)) / eye                 # 0 = looking at the camera
+        x, y, w, h = [int(v) for v in face.box]
+        patch = img[max(0, y):max(0, y) + max(1, h), max(0, x):max(0, x) + max(1, w)]
+        blur = float(cv2.Laplacian(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()) if patch.size else 0.0
+        good = face.size >= self.good_px and yaw <= self.good_yaw and blur >= self.good_blur and face.score >= 0.8
+        return good, {"px": round(face.size), "yaw": round(yaw, 2), "blur": round(blur), "det": round(face.score, 2)}
+
+    def usable(self, vec):
+        return vec is not None and len(vec) == self.dim
+
+    @staticmethod
+    def template(vecs):
+        """Mean of several embeddings of one person, unit length: steadier than any single face."""
+        m = np.mean(np.stack(vecs), axis=0)
+        return m / (np.linalg.norm(m) + 1e-9)
+
+    def face_crop(self, img, face, pad=0.6, size=160):
+        """A square photo of the face (with some hair / chin around it) for the website's face photos."""
+        x, y, w, h = face.box
+        c, s = (x + w / 2, y + h / 2), max(w, h) * (1 + pad)
+        x1, y1 = int(max(0, c[0] - s / 2)), int(max(0, c[1] - s / 2))
+        x2, y2 = int(min(img.shape[1], c[0] + s / 2)), int(min(img.shape[0], c[1] + s / 2))
+        crop = img[y1:y2, x1:x2]
+        return cv2.resize(crop, (size, size), interpolation=cv2.INTER_AREA) if crop.size else None
+
+
+def assign_to_people(faces, people, sx, sy):
+    """Faces found in the full-resolution snapshot -> the tracked people they belong to.
+    people: {pid: (x1, y1, x2, y2)} in the analysed (substream) picture; sx, sy: snapshot size / analysed size.
+    A face belongs to a person when its centre is in the upper half of that person's box (the head); a face that
+    fits two people, or a person with two such faces, is left out: no guessing."""
+    cand = {}
+    for i, f in enumerate(faces):
+        cx, cy = (f.box[0] + f.box[2] / 2) / sx, (f.box[1] + f.box[3] / 2) / sy
+        fits = []
+        for pid, (x1, y1, x2, y2) in people.items():
+            w, h = x2 - x1, y2 - y1
+            if x1 - 0.1 * w <= cx <= x2 + 0.1 * w and y1 - 0.15 * h <= cy <= y1 + 0.55 * h:
+                fits.append(pid)
+        if len(fits) == 1:
+            cand.setdefault(fits[0], []).append(i)
+    return {pid: faces[ix[0]] for pid, ix in cand.items() if len(ix) == 1}
+
+
+class Snapshots:
+    """The camera's full-resolution picture from its snapshot address (NVR / IP camera, HTTP digest or basic login),
+    fetched in the background on request. latest() -> (picture, time it was asked for) or (None, 0)."""
+
+    def __init__(self, url, user="", password_file=None, every_s=2.0, timeout_s=4.0):
+        import requests                                     # comes with ultralytics
+        self.requests = requests
+        self.url, self.user, self.every_s, self.timeout_s = url, user or "", every_s, timeout_s
+        self.password_file = Path(password_file) if password_file else None
+        self.img, self.t, self.asked, self.busy = None, 0.0, 0.0, False
+        self.fails, self.ok, self.disabled = 0, 0, False
+        self.refused, self.pause_until = 0, 0.0           # login refused: wait long, never hammer the recorder
+        self.cv = threading.Condition()
+        threading.Thread(target=self._run, daemon=True, name="snapshots").start()
+
+    def _auth(self):
+        pw = self.password_file.read_text(encoding="utf-8").strip() if self.password_file and self.password_file.exists() else ""
+        if not self.user:
+            return None
+        from requests.auth import HTTPDigestAuth
+        return HTTPDigestAuth(self.user, pw)
+
+    def _fetch(self):
+        url = self.url
+        if "{password}" in url and self.password_file and self.password_file.exists():
+            url = url.replace("{password}", urllib.parse.quote(self.password_file.read_text(encoding="utf-8").strip(), safe=""))
+        auth = self._auth()
+        r = self.requests.get(url, auth=auth, timeout=self.timeout_s, verify=False, allow_redirects=False)
+        if r.status_code in (301, 302, 307, 308) and r.headers.get("location"):    # e.g. NVR: http -> https
+            r = self.requests.get(r.headers["location"], auth=auth, timeout=self.timeout_s, verify=False)
+        challenge = r.headers.get("www-authenticate", "").lower()
+        if r.status_code == 401 and auth is not None and "basic" in challenge and "digest" not in challenge:
+            # a camera that only offers a basic login (one try: every failed login counts towards a lock-out)
+            r = self.requests.get(r.url, auth=(self.user, self.password_file.read_text(encoding="utf-8").strip()),
+                                  timeout=self.timeout_s, verify=False)
+        if r.status_code in (401, 403):
+            raise PermissionError(f"login refused (HTTP {r.status_code})")
+        r.raise_for_status()
+        img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError("not a picture")
+        return img
+
+    def request(self):
+        """Ask for a fresh picture (ignored while one is on its way or one was asked for less than every_s ago)."""
+        if self.disabled:
+            return
+        with self.cv:
+            now = time.time()
+            if self.busy or now - self.asked < self.every_s or now < self.pause_until:
+                return
+            self.asked, self.busy = now, True
+            self.cv.notify()
+
+    def _run(self):
+        try:
+            import urllib3
+            urllib3.disable_warnings()                      # NVRs use their own (self-signed) https certificate
+        except Exception:
+            pass
+        while True:
+            with self.cv:
+                while not self.busy:
+                    self.cv.wait()
+                asked = self.asked
+            try:
+                img = self._fetch()
+                with self.cv:
+                    self.img, self.t = img, asked
+                self.ok += 1
+                if self.ok == 1:
+                    log.info("[ok]  full-resolution snapshots for faces: %dx%d", img.shape[1], img.shape[0])
+                self.fails = self.refused = 0
+            except PermissionError as e:
+                # NVRs lock the account (for every app using it, the video too) after a few failed logins: after a
+                # refused login wait 15 minutes, and after 3 refusals in a row stop asking until the AI restarts
+                self.refused += 1
+                self.pause_until = time.time() + 900
+                log.warning("face snapshot: %s; next try in 15 minutes (%d/3)", e, self.refused)
+                if self.refused >= 3:
+                    self.disabled = True
+                    log.warning("face snapshots switched off: the recorder refuses the login; faces come from the video")
+            except Exception as e:
+                self.fails += 1
+                # a slow answer (the NVR takes ~2 s for 1920x1080; longer on a busy PC) is retried soon; an address
+                # that does not answer at all waits longer and longer (10 s .. 5 min)
+                slow = isinstance(e, self.requests.exceptions.Timeout) and self.ok > 0
+                self.pause_until = time.time() + (min(30, 5 * 2 ** min(self.fails, 6)) if slow else min(300, 5 * 2 ** min(self.fails, 6)))
+                if self.fails <= 3 or self.fails % 10 == 0:
+                    log.warning("face snapshot failed (%s): %s", self.fails, str(e)[:120])
+                if self.fails >= 30 and self.ok == 0:
+                    self.disabled = True
+                    log.warning("face snapshots switched off: the snapshot address never worked; faces come from the video")
+            finally:
+                with self.cv:
+                    self.busy = False
+
+    def latest(self, since=0.0):
+        with self.cv:
+            return (self.img, self.t) if self.img is not None and self.t > since else (None, 0.0)

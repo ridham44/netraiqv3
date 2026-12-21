@@ -1,0 +1,201 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ design tokens
+   One neutral palette + one accent. Status colours are only used for meaning (online, eating, warnings). */
+:root {
+  --bg: #f7f5fb;
+  --panel: #ffffff;
+  --subtle: #f5f3f9;
+  --line: #e5e7eb;
+  --line-strong: #d1d5db;
+  --fg: #111111;
+  --muted: #4b5563;
+  --faint: #6b7280;
+  --accent: #520380;
+  --accent-hover: #3b0764;
+  --accent-fg: #ffffff;
+  --tint: #f3e8ff;
+  --tint-strong: #e9d5ff;
+  --good: #067647;
+  --bad: #c01f2f;
+  --warn: #b54708;
+  --purple: #7c3aed;
+  --ring: rgb(124 58 237 / 0.35);
+  /* HANA look: soft purple-tinted shadows, brand gradient, gradient sidebar */
+  --shadow-sm: 0 1px 2px rgb(17 12 34 / 0.04), 0 2px 8px -2px rgb(82 3 128 / 0.08);
+  --shadow-md: 0 2px 4px rgb(17 12 34 / 0.04), 0 8px 20px -6px rgb(82 3 128 / 0.16);
+  --shadow-lg: 0 2px 4px rgb(17 12 34 / 0.04), 0 12px 28px -8px rgb(82 3 128 / 0.22);
+  --shadow-brand: 0 6px 20px -6px rgb(82 3 128 / 0.55);
+  --brand-grad: linear-gradient(135deg, #3b0764 0%, #520380 45%, #7c3aed 100%);
+  --sidebar-grad: linear-gradient(180deg, #2e0553 0%, #3b0764 40%, #520380 100%);
+  --sb-active-bg: #ffffff;
+  --sb-active-fg: #520380;
+  /* chart series: fixed categorical order (validated for colour-blind separation), neutral = "other / no task" */
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac;
+  --series-neutral: #b4b9c4;
+  color-scheme: light;
+}
+/* dark theme: chosen with the theme switch (stored in localStorage, set on <html data-theme> before first paint) */
+:root[data-theme="dark"] {
+  --bg: #100e13;
+  --panel: #171717;
+  --subtle: #262626;
+  --line: #2e2e33;
+  --line-strong: #3f3f46;
+  --fg: #fafafa;
+  --muted: #a1a1a1;
+  --faint: #7c7c86;
+  --accent: #e9d5ff;
+  --accent-hover: #f5ecff;
+  --accent-fg: #3b0764;
+  --tint: #2b2433;
+  --tint-strong: #392855;
+  --good: #3ccb7f;
+  --bad: #f0616d;
+  --warn: #f5a524;
+  --purple: #c084fc;
+  --ring: rgb(168 85 247 / 0.45);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 4px 10px -2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 16px 32px -8px rgb(0 0 0 / 0.6);
+  --shadow-brand: 0 6px 20px -6px rgb(109 40 217 / 0.5);
+  --brand-grad: linear-gradient(135deg, #2e0553 0%, #3b0764 50%, #6d28d9 100%);
+  --sidebar-grad: linear-gradient(180deg, #1f0538 0%, #2e0553 100%);
+  --sb-active-bg: #c084fc;
+  --sb-active-fg: #3b0764;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
+  --series-neutral: #4a5263;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-warn: var(--warn);
+  --color-purple: var(--purple);
+  --color-tint: var(--tint);
+  --color-tint-strong: var(--tint-strong);
+  --font-sans: var(--font-jakarta), var(--font-noto-gujarati), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-brand: var(--shadow-brand);
+}
+
+/* ------------------------------------------------------------------ base */
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+::selection { background: var(--tint-strong); color: var(--fg); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.num { font-variant-numeric: tabular-nums; }
+
+/* card surface (kept as a class: used by several components) */
+.card {
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ data tables
+   <table class="data-table">: consistent header, row lines, hover and padding on every page. */
+.data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; }
+.data-table thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: color-mix(in srgb, var(--tint) 70%, var(--panel));
+  color: var(--muted);
+  font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; text-align: left;
+  padding: 0.7rem 1rem; white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.data-table tbody td { padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.data-table tbody tr:last-child td { border-bottom: 0; }
+.data-table tbody tr { transition: background-color 120ms ease; }
+.data-table tbody tr:hover { background: color-mix(in srgb, var(--tint) 55%, transparent); }
+.data-table .r { text-align: right; }
+.data-table td.num, .data-table tr.num td, .data-table .nw { white-space: nowrap; }
+.data-table.compact tbody td { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+
+/* ------------------------------------------------------------------ form controls */
+.field {
+  height: 2.5rem; border-radius: 10px; border: 1px solid var(--line-strong);
+  background: var(--panel); color: var(--fg);
+  padding: 0 0.75rem; font-size: 0.875rem;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.field:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line-strong)); }
+.field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+select.field {
+  appearance: none; padding-right: 2rem; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2398a2b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 0.6rem center;
+}
+
+/* ------------------------------------------------------------------ scroll areas (thin, theme-coloured) */
+.scroll-panel { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.scroll-panel::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-panel::-webkit-scrollbar-track { background: transparent; }
+.scroll-panel::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; }
+.scroll-panel::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+
+/* ------------------------------------------------------------------ motion */
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+.skeleton { position: relative; overflow: hidden; background: var(--subtle); border-radius: 8px; }
+.skeleton::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--line) 60%, transparent), transparent);
+  animation: shimmer 1.4s infinite;
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+.toast-in { animation: toast-in 180ms ease-out; }
+@keyframes fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.fade-up { animation: fade-up 240ms ease-out both; }
+@keyframes ping-soft { 75%, 100% { transform: scale(2.2); opacity: 0; } }
+.ping-soft { animation: ping-soft 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* ------------------------------------------------------------------ HANA brand surfaces */
+.bg-brand-grad { background-image: var(--brand-grad); }
+.bg-sidebar-grad { background-image: var(--sidebar-grad); }
+.shadow-brand { box-shadow: var(--shadow-brand); }
+.bg-brand-dots { background-image: radial-gradient(rgb(255 255 255 / 0.14) 1px, transparent 1px); background-size: 18px 18px; }
+/* Inside the purple sidebar the neutral tokens turn light-on-dark, so every shared class keeps working. */
+.sidebar-scope {
+  --fg: #ffffff;
+  --muted: rgb(245 237 255 / 0.78);
+  --faint: rgb(245 237 255 / 0.55);
+  --line: rgb(255 255 255 / 0.14);
+  --line-strong: rgb(255 255 255 / 0.22);
+  --subtle: rgb(255 255 255 / 0.1);
+  --panel: rgb(255 255 255 / 0.14);
+  color: #f5edff;
+}
+.sidebar-scope :focus-visible { outline-color: #ffffff; }
+@keyframes fade-up-lg { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.fade-up-lg { animation: fade-up-lg 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+/* theme-aware images: show one variant per theme */
+:root[data-theme="dark"] .only-light { display: none; }
+:root:not([data-theme="dark"]) .only-dark { display: none; }
