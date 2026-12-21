@@ -8442,7 +8442,7 @@ route("POST /api/camera-dept", async ({ body: b }) => {
   const s = JSON.parse(row.settings || "{}"), ai = s.ai ?? {};
   const dep = b.dept_id ? String(b.dept_id) : null;
   if (dep && !db.prepare("select 1 from departments where id = ?").get(dep)) fail("That department no longer exists.");
-  const door = ["in", "out", "both"].includes(b.door) ? b.door : "in";
+  const door = b.door === "out" ? "out" : "in";
   delete ai.count_in; delete ai.count_out; delete ai.seen;
   if (dep) {
     s.dept_id = dep; s.door = door;

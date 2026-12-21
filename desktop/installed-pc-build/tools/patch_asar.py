@@ -263,8 +263,8 @@ def patch_js(js):
         "return w.jsxs(`div`,{className:`grid grid-cols-2 gap-2 border-t border-line px-4 py-3`,children:["
         "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id??``,onChange:x=>set(`dept_id`,x.target.value),\"aria-label\":`Department`,children:["
         "w.jsx(`option`,{value:``,children:`No department`}),(D?.departments??[]).map(x=>w.jsx(`option`,{value:x.id,children:x.name},x.id))]}),"
-        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id?cur.door??`in`:``,disabled:!cur.dept_id,onChange:x=>set(`door`,x.target.value),\"aria-label\":`Door`,children:["
-        "w.jsx(`option`,{value:``,children:`Door…`}),w.jsx(`option`,{value:`in`,children:`In (coming in)`}),w.jsx(`option`,{value:`out`,children:`Out (going out)`}),w.jsx(`option`,{value:`both`,children:`In + Out`})]}),"
+        "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.door===`out`?`out`:`in`,disabled:!cur.dept_id,onChange:x=>set(`door`,x.target.value),\"aria-label\":`In or out`,children:["
+        "w.jsx(`option`,{value:`in`,children:`In`}),w.jsx(`option`,{value:`out`,children:`Out`})]}),"
         "cur.dept_id&&!c.ai_on&&w.jsx(`p`,{className:`text-[11px] text-warn`,style:{gridColumn:`1 / -1`},children:`AI is off: this door is not counted. Turn AI on above.`})]})}"
         # Departments page
         "function NqDepts(){let t=fe(),[D,R]=d(`/api/departments`,5e3),[nm,setNm]=r.useState(``),[ed,setEd]=r.useState(null),[en,setEn]=r.useState(``),"
@@ -390,7 +390,7 @@ def patch_main(js):
              '  const s = JSON.parse(row.settings || "{}"), ai = s.ai ?? {};\n'
              '  const dep = b.dept_id ? String(b.dept_id) : null;\n'
              '  if (dep && !db.prepare("select 1 from departments where id = ?").get(dep)) fail("That department no longer exists.");\n'
-             '  const door = ["in", "out", "both"].includes(b.door) ? b.door : "in";\n'
+             '  const door = b.door === "out" ? "out" : "in";\n'
              '  delete ai.count_in; delete ai.count_out; delete ai.seen;\n'
              '  if (dep) {\n'
              '    s.dept_id = dep; s.door = door;\n'
