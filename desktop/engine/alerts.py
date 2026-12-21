@@ -164,23 +164,44 @@ class Alerts:
         except OSError:
             self.staff, self.staff_sig = [], None
             return
-        if sig == self.staff_sig:
+        if sig == self.staff_sig or getattr(self, "_staff_busy", False):
             return
-        self.staff_sig, out = sig, []
+        # Embedding every staff photo takes seconds to minutes: do it off the camera loop, and only for new photos.
+        self._staff_busy = True
+        threading.Thread(target=self._staff_load, args=(idx, sig), daemon=True, name="staff-faces").start()
+
+    def _staff_load(self, idx, sig):
+        t0 = time.time()
         try:
             people = json.loads(idx.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        for s in people:
-            for ph in s.get("photos", []):
-                img = cv2.imread(str(self.staff_dir / ph))
-                f = self.faces.best_in(img, 16) if img is not None else None
-                v = self.faces.embed(img, f) if f is not None else None
-                if v is not None:
-                    out.append((s["id"], s["name"], v))
-        self.staff = out
-        self.staff_ver += 1
-        self.log.info("staff faces loaded: %d photos of %d people", len(out), len({x[0] for x in out}))
+            cache = self.__dict__.setdefault("_staff_cache", {})
+            out, new, missed = [], 0, []
+            for s in people:
+                for ph in s.get("photos", []):
+                    path = self.staff_dir / ph
+                    try:
+                        key = (str(path), path.stat().st_mtime)
+                    except OSError:
+                        continue
+                    if key not in cache:
+                        img = cv2.imread(str(path))
+                        f = self.faces.best_in(img, 16) if img is not None else None
+                        cache[key] = self.faces.embed(img, f) if f is not None else None
+                        new += 1
+                    if cache[key] is not None:
+                        out.append((s["id"], s["name"], cache[key]))
+                    else:
+                        missed.append(f"{s['name']} ({ph})")
+            self.staff, self.staff_sig = out, sig
+            self.staff_ver += 1
+            self.log.info("staff faces loaded: %d photos of %d people (%d new, %.1fs, in background)",
+                          len(out), len({x[0] for x in out}), new, time.time() - t0)
+            if missed:
+                self.log.warning("staff photos with no usable face (not used for naming): %s", ", ".join(missed))
+        except (OSError, ValueError) as e:
+            self.log.warning("staff faces not loaded yet: %s", e)
+        finally:
+            self._staff_busy = False
 
     def _rank(self, vec):
         """[(score, staff id, name)] best first: each person's best photo (more photos = more chances to match)."""

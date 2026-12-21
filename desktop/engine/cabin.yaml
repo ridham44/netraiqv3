@@ -28,6 +28,7 @@ models:
   clothing: models/segformer_b0_clothes      # SegFormer-B0 (ATR): top / pants / skirt / dress / arms regions (MIT)
 
 features:                                    # switch parts off to make it faster / cooler
+  actions: false                             # false = person detection only: no sitting/standing, activity or eating labels
   face: true
   gesture: true
   movinet: true
@@ -42,6 +43,16 @@ scheduler:                                   # Model Manager: decides which mode
   confirm_frames: 6                          # a person must be seen this many frames to count as a visitor
   temp_warm: 80                              # deg C: heavy models run half as often
   temp_hot: 86                               # deg C: heavy models paused until cooler
+  idle_motion: true                          # IDLE: run the person model only when the picture changes...
+  idle_check_s: 1.0                          # ...and at least this often anyway (safety net)
+  motion_pixel: 25                           # grey-level change (0-255) that counts as a changed pixel
+  motion_frac: 0.003                         # share of changed pixels (160x128 picture) that wakes the person model
+
+count_out: false                             # false = record only people coming in over the counting line
+
+faces:
+  good_yaw: 0.6                              # live faces turned up to ~45 deg count (staff enrolled with left/right views)
+  recogniser: sface                        # sface = light (37 MB); auraface = large ResNet-100 (249 MB, ~10x slower)
 
 rules:
   drowsy_seconds: 2.0                        # eyes closed this long = drowsy
@@ -69,7 +80,8 @@ rules:
   eat_likely_areas: [lunch]                  # "Eating (likely)" (bites, no food seen) only in these area types
 
 objects:                                     # YOLO11n object detection + counting
-  every: 4                                   # run every N analysed frames (overrides models.objects_every)
+  enabled: false                             # false = people only, no object detection
+  every: 4                                  # run every N analysed frames (overrides models.objects_every)
   conf: 0.3                                  # min confidence for a box
   iou: 0.6                                   # NMS overlap: higher keeps side-by-side laptops apart
   track: true                                # ByteTrack on objects -> "unique today" counts
@@ -135,6 +147,7 @@ table_monitor:                               # Smart Table Monitoring (draw the 
 alerts:                          # notifications (cabin/alerts.py) -> website Notifications page
   fall: true                     # lying down within 4 s of standing, for 3 s
   unknown_person: true           # face not matching any enrolled staff (Staff page)
+  face_every_s: 0.5              # face check per person (was 2 s): people at the door face the camera only briefly
   fire: true                     # fire / smoke: alert when 2 of 3 checks (4 s apart) see it at >= safety_conf
   smoking: false                 # no reliable cigarette detector yet (12 Dec test: false alarms on office cameras)
   safety_model: models/safety/fire_smoke_v8n.pt   # missing file = fire alerts off, with a warning in the log

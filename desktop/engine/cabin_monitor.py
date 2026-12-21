@@ -27,6 +27,11 @@ from collections import Counter, deque
 from datetime import datetime
 from pathlib import Path
 
+# Math-library worker pools default to one thread per core and busy-spin while idle: cap them before numpy/cv2/torch load.
+for _k, _v in (("OMP_NUM_THREADS", "2"), ("MKL_NUM_THREADS", "2"), ("OPENBLAS_NUM_THREADS", "1"),
+               ("NUMEXPR_NUM_THREADS", "1"), ("OMP_WAIT_POLICY", "PASSIVE"), ("KMP_BLOCKTIME", "0")):
+    os.environ.setdefault(_k, _v)
+
 import cv2
 import numpy as np
 import psutil
@@ -112,12 +117,15 @@ torch.set_num_threads(TORCH_THREADS)
 cv2.setNumThreads(1)
 
 pose_model = YOLO(str(BASE / MOD["pose"]), task="pose")
-obj_model = try_load("YOLO objects", lambda: YOLO(str(BASE / MOD["objects"]), task="detect"))
+obj_model = (try_load("YOLO objects", lambda: YOLO(str(BASE / MOD["objects"]), task="detect"))
+             if OBJ.get("enabled", True) else None)
+if obj_model is None and not OBJ.get("enabled", True):
+    log.info("[off] object detection disabled (objects.enabled: false)")
 posture_cls = None                     # sitting / standing classifier (tools/train_posture.py), optional
-if MOD.get("posture_cls") and (BASE / MOD["posture_cls"]).exists():
+if FEAT.get("actions", True) and MOD.get("posture_cls") and (BASE / MOD["posture_cls"]).exists():
     posture_cls = try_load("sitting/standing classifier", lambda: YOLO(str(BASE / MOD["posture_cls"]), task="classify"))
 activity_cls = None                    # laptop / phone / other classifier (tools/train_activity.py), optional
-if MOD.get("activity_cls") and (BASE / MOD["activity_cls"]).exists():
+if FEAT.get("actions", True) and MOD.get("activity_cls") and (BASE / MOD["activity_cls"]).exists():
     activity_cls = try_load("activity classifier", lambda: YOLO(str(BASE / MOD["activity_cls"]), task="classify"))
 log.info("[ok]  YOLO pose + ByteTrack loaded")
 
@@ -158,7 +166,7 @@ face_mp = gest_mp = movinet = ppe_model = gender_model = seg_model = None
 def load_optional():
     global face_mp, gest_mp, movinet, ppe_model, gender_model, seg_model, HM
     t = time.time()
-    if FEAT.get("face"):
+    if FEAT.get("face") and FEAT.get("actions", True):
         face_mp = try_load("MediaPipe Face", load_mp_face)
     if FEAT.get("gesture"):
         gest_mp = try_load("MediaPipe Gesture", load_mp_gesture)
@@ -172,7 +180,9 @@ def load_optional():
             BASE / MOD["gender_insight"] if MOD.get("gender_insight") else None))
     if FEAT.get("clothing") and MOD.get("clothing"):
         seg_model = try_load("Clothing (SegFormer-B0)", lambda: A.Segformer(BASE / MOD["clothing"]))
-    if TBL.get("eating_check", True):
+    if not FEAT.get("actions", True):
+        log.info("[off] action detection disabled (features.actions: false)")
+    if TBL.get("eating_check", True) and FEAT.get("actions", True):
         try:
             from eating import HandMouth
             if (BASE / "models/face/face_detection_yunet_2023mar.onnx").exists():
@@ -437,7 +447,8 @@ AREA = str(CFG.get("area") or "work")         # the camera's area type (website)
 PLAN = CP.Plan(CFG.get("plan"))                # the camera plan from its description (website): meal times etc.
 try:
     import faces as FC  # noqa: E402
-    FACES = FC.FaceModel(BASE, prefer=str(FACECFG.get("recogniser", "auraface")))
+    FACES = FC.FaceModel(BASE, prefer=str(FACECFG.get("recogniser", "auraface")),
+                         good_yaw=float(FACECFG.get("good_yaw", 0.35)))
     if CAM.get("snapshot_url") and FACECFG.get("snapshots", True):
         SNAP = FC.Snapshots(CAM["snapshot_url"], CAM.get("snapshot_user", ""), BASE / "camera.secret",
                             every_s=float(FACECFG.get("snapshot_every_s", 2.0)),
@@ -450,6 +461,8 @@ except Exception as e:
 import alerts as AL  # noqa: E402
 try:
     ALERTS = AL.Alerts(CFG.get("alerts"), BASE, str(CFG.get("camera_name") or "camera"), BASE, log, faces=FACES)
+    if FACES is not None:
+        ALERTS._staff_refresh()                        # staff faces load in the background before the first person
 except Exception as e:                                 # never let notifications stop the camera AI
     log.warning("[--]  notifications NOT available: %s", e)
     ALERTS = None
@@ -630,6 +643,7 @@ CNT_ENDS = float(CNT.get("ends", 0.2))           # also count a little beside th
 CNT_CONFIRM = int(CNT.get("confirm_frames", 2))  # sightings before a crossing counts (people pass a door quickly)
 cnt_pending = []
 cnt_today = {"date": "", "in": 0, "out": 0}
+recent_in = deque(maxlen=20)       # people who just came in: shown live before their record is saved and imported
 
 
 def line_side(l, x, y):
@@ -656,8 +670,17 @@ def count_cross(p, x, y, now, frame=None):
             continue
         sides[i] = side
         way = "in" if side == int(l.get("in", 1)) else "out"
-        cnt_pending.append({"t": now, "line": str(l.get("id") or i), "line_name": str(l.get("name") or ""), "dir": way, "p": p,
-                            "jpg": count_photos(p, frame)})
+        if way == "out" and not CFG.get("count_out", True):  # only people coming in are recorded
+            continue
+        line_id, jpg = str(l.get("id") or i), count_photos(p, frame)
+        rid = "%d-%d-%s-%s" % (int(now * 1000), p.id, line_id, way)
+        cnt_pending.append({"t": now, "line": line_id, "line_name": str(l.get("name") or ""), "dir": way, "p": p,
+                            "jpg": jpg, "rid": rid})
+        if way == "in":
+            p.came_in = True                      # one entry per person: the "came in" replaces their "seen"
+            seen_pending.pop(p.id, None)
+            recent_in.append({"id": rid, "t": now, "pid": p.id, "line_name": str(l.get("name") or ""),
+                              "jpg": jpg[0] if jpg else None})
         log.info("COUNT  person #%d went %s (%s)", p.id, way.upper(), l.get("name") or "line %d" % (i + 1))
 
 
@@ -798,7 +821,8 @@ def inside_area(x, y):
 def seen_step(p, frame, now):
     """List the person once they are confirmed AND inside the counted area (people passing outside the line are not
     listed); the record is written later, with their best photo (photo_step)."""
-    if p.hits < SEEN_HITS or getattr(p, "seen_done", False) or p.box is None or p.id in seen_pending:
+    if p.hits < SEEN_HITS or getattr(p, "seen_done", False) or getattr(p, "came_in", False) or p.box is None \
+            or p.id in seen_pending:
         return
     fx, fy = float(p.box[0] + p.box[2]) / 2 / frame.shape[1], float(p.box[3]) / frame.shape[0]   # feet
     if inside_area(fx, fy):
@@ -842,13 +866,16 @@ def count_flush(now):
         if e["p"].hits < confirm:                 # not yet a confirmed person: wait, drop it if it never becomes one
             if now - e["t"] < 2 * CNT_WAIT:
                 keep.append(e)
+            else:
+                for ev in [ev for ev in recent_in if ev["id"] == e.get("rid")]:
+                    recent_in.remove(ev)          # not a real person: take it off the live "came in" too
             continue
         name = getattr(e["p"], "staff_name", None)
         if not name and now - e["t"] < CNT_WAIT:
             keep.append(e)
             continue
         at = datetime.fromtimestamp(e["t"])
-        rec = {"id": "%d-%d-%s-%s" % (int(e["t"] * 1000), e["p"].id, e["line"], e["dir"]), "at": at.strftime("%Y-%m-%d %H:%M:%S"),
+        rec = {"id": e.get("rid") or "%d-%d-%s-%s" % (int(e["t"] * 1000), e["p"].id, e["line"], e["dir"]), "at": at.strftime("%Y-%m-%d %H:%M:%S"),
                "line": e["line"], "line_name": e["line_name"], "dir": e["dir"], "pid": e["p"].id, "name": name}
         try:
             CNT_DIR.mkdir(exist_ok=True)
@@ -1201,12 +1228,17 @@ def draw(frame, objs):
         col = COLORS[p.id % len(COLORS)]
         x1, y1, x2, y2 = map(int, p.box)
         cv2.rectangle(frame, (x1, y1), (x2, y2), col, 2)
-        for a, b in SKELETON:
-            if p.kconf[a] > .4 and p.kconf[b] > .4:
-                cv2.line(frame, tuple(map(int, p.kps[a])), tuple(map(int, p.kps[b])), col, 2)
+        actions = FEAT.get("actions", True)
+        if actions:
+            for a, b in SKELETON:
+                if p.kconf[a] > .4 and p.kconf[b] > .4:
+                    cv2.line(frame, tuple(map(int, p.kps[a])), tuple(map(int, p.kps[b])), col, 2)
         pts = [tuple(map(int, t)) for t in p.trail]
         for i in range(1, len(pts)):
             cv2.line(frame, pts[i - 1], pts[i], col, 1)
+        if not actions:
+            put_label(frame, getattr(p, "staff_name", None) or f"#{p.id}", x1, max(y1, 34) + 18, col, scale=0.5)
+            continue
         for lab, conf, (bx1, by1, bx2, by2) in p.ppe.boxes if time.time() - p.ppe.at < 6 else []:
             cv2.rectangle(frame, (int(bx1), int(by1)), (int(bx2), int(by2)), (0, 255, 0), 2)
             put_label(frame, f"{lab} {conf:.2f}", bx1, by1 - 2, (0, 255, 0), scale=0.4)
@@ -1484,7 +1516,8 @@ def object_counts(det):
 def analysis_loop(cam):
     global latest_jpeg, fps_now, objects_now, latest_raw, objects_detail, latest_raw_jpeg
     frame_no, rr, last_seq, t_fps, n_fps = 0, 0, -1, time.time(), 0
-    perf = {"t": time.time(), "n": 0, "gap": 0.0, "last": None, "busy": 0.0}
+    motion_prev, last_pose_t, last_view_t = None, 0.0, 0.0
+    perf = {"t": time.time(), "n": 0, "gap": 0.0, "last": None, "busy": 0.0, "skip": 0}
     while True:
         if cam.frame is None or cam.seq == last_seq:
             time.sleep(0.01)
@@ -1498,6 +1531,30 @@ def analysis_loop(cam):
         if today != stats["date"]:
             stats.update(peak=0, unique=set(), date=today)
             obj_stats.update(seen={}, unique={}, date=today)
+
+        if MM.mode == "IDLE" and SCH.get("idle_motion", True):
+            small = cv2.GaussianBlur(cv2.cvtColor(cv2.resize(frame, (160, 128), interpolation=cv2.INTER_AREA),
+                                                  cv2.COLOR_BGR2GRAY), (5, 5), 0)
+            moved = motion_prev is None or float((cv2.absdiff(small, motion_prev) > SCH.get("motion_pixel", 25)).mean()) \
+                >= SCH.get("motion_frac", 0.003)
+            motion_prev = small
+            if not moved and now - last_pose_t < SCH.get("idle_check_s", 1.0):
+                # nobody around and the picture is still: skip the person model, keep the live view fresh
+                if now - last_view_t >= 0.2:
+                    with lock:
+                        view = draw(frame, objects_now)
+                    latest_jpeg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+                    last_view_t = now
+                perf["skip"] += 1
+                perf["last"] = loop_start
+                n_fps += 1                             # the motion check looked at this frame: it counts as watched
+                if now - t_fps >= 2:
+                    fps_now, n_fps, t_fps = n_fps / (now - t_fps), 0, now
+                time.sleep(MM.sleep_time(loop_start))
+                continue
+        else:
+            motion_prev = None
+        last_pose_t = now
 
         t = time.perf_counter()
         r = pose_model.track(frame, persist=True, tracker=str(BASE / "tracker.yaml"), imgsz=MOD["imgsz"],
@@ -1676,9 +1733,10 @@ def analysis_loop(cam):
         perf["last"] = loop_start
         if now - perf["t"] >= 60:
             el = time.time() - perf["t"]
-            log.info("PERF  %.1f frames/s  longest gap %.2fs  work %.0fms/frame  %s", perf["n"] / el, perf["gap"],
-                     1000 * perf["busy"] / max(1, perf["n"]), " ".join("%s %.0f" % kv for kv in sorted(timings.items())))
-            perf.update(t=time.time(), n=0, gap=0.0, busy=0.0)
+            log.info("PERF  %.1f frames/s  longest gap %.2fs  work %.0fms/frame  idle-skipped %d  %s", perf["n"] / el,
+                     perf["gap"], 1000 * perf["busy"] / max(1, perf["n"]), perf["skip"],
+                     " ".join("%s %.0f" % kv for kv in sorted(timings.items())))
+            perf.update(t=time.time(), n=0, gap=0.0, busy=0.0, skip=0)
         n_fps += 1
         if now - t_fps >= 2:
             fps_now, n_fps, t_fps = n_fps / (now - t_fps), 0, now
@@ -1988,6 +2046,10 @@ def api():
         return jsonify(
             time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), in_cabin=len(act), peak_today=stats["peak"],
             visitors_today=len(stats["unique"]), fps=round(fps_now, 1), camera_error=cam.error,
+            recent_in=[{"id": ev["id"], "t": ev["t"], "at": datetime.fromtimestamp(ev["t"]).strftime("%H:%M:%S"), "pid": ev["pid"],
+                        "line_name": ev["line_name"], "photo": ev["jpg"] is not None,
+                        "name": getattr(people.get(ev["pid"]), "staff_name", None)}
+                       for ev in list(recent_in) if now - ev["t"] < 120],
             counter={"lines": len(CNT_LINES), "in": cnt_today["in"] if cnt_today["date"] == datetime.now().strftime("%Y-%m-%d") else 0,
                      "out": cnt_today["out"] if cnt_today["date"] == datetime.now().strftime("%Y-%m-%d") else 0},
             manager=MM.plan or {"mode": MM.mode, "temp": round(MM.temp, 1), "heat": MM.heat},
@@ -2040,6 +2102,15 @@ def settings():
             log.info("SETTINGS changed: %s", json.dumps(saved))
         return jsonify(saved=saved, errors=errors, settings=settings_view())
     return jsonify(settings_view())
+
+
+@app.route("/incoming/<rid>.jpg")
+def incoming_photo(rid):
+    """Photo taken the moment someone crossed the line inward (shown before the record is saved)."""
+    for ev in list(recent_in):
+        if ev["id"] == rid and ev["jpg"]:
+            return Response(ev["jpg"], mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+    return Response(status=404)
 
 
 @app.route("/person/<int:pid>.jpg")

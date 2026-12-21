@@ -1,0 +1,13 @@
+{
+  "name": "netraiq-offline",
+  "productName": "NetraIQ Offline",
+  "version": "1.0.1",
+  "private": true,
+  "description": "NetraIQ Offline: camera AI for one office PC. Runs without internet.",
+  "author": "Hyphen Labs",
+  "main": "dist/main/index.js",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "yaml": "^2.9.1"
+  }
+}
