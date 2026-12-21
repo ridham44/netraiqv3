@@ -8455,7 +8455,7 @@ route("POST /api/camera-dept", async ({ body: b }) => {
 });
 route("GET /api/dept-people", () => {
   nqDept();
-  return { people: db.prepare("select distinct name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };
+  return { people: db.prepare("select name from staff union select name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };
 });
 route("GET /api/dept-report", ({ query: q }) => {
   nqDept();

@@ -296,7 +296,7 @@ def patch_js(js):
         "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`From`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:from,max:today,onChange:x=>x.target.value&&setFrom(x.target.value)})]}),"
         "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`To`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:to,max:today,onChange:x=>x.target.value&&setTo(x.target.value)})]}),"
         "R&&R.visits.length>0&&w.jsx(j,{size:`sm`,variant:`outline`,icon:`download`,onClick:csv,children:`Export CSV`})]})})}),"
-        "!who?w.jsx(`p`,{className:`text-sm text-muted`,children:`Choose a person. Only people named by face (enrolled staff) seen by a department camera appear here.`})"
+        "!who?w.jsx(`p`,{className:`text-sm text-muted`,children:`Choose a staff member to see their department visits.`})"
         ":!R?w.jsx(`p`,{className:`text-sm text-muted`,children:`Loading…`})"
         ":!R.visits.length?w.jsx(`p`,{className:`text-sm text-muted`,children:`No department visits for ${who} in this period.`})"
         ":w.jsxs(w.Fragment,{children:[w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`Summary`,description:R.from===R.to?R.from:`${R.from} to ${R.to}`}),"
@@ -403,7 +403,7 @@ def patch_main(js):
              '});\n'
              'route("GET /api/dept-people", () => {\n'
              '  nqDept();\n'
-             '  return { people: db.prepare("select distinct name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };\n'
+             '  return { people: db.prepare("select name from staff union select name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };\n'
              '});\n'
              'route("GET /api/dept-report", ({ query: q }) => {\n'
              '  nqDept();\n'
