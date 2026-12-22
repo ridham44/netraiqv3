@@ -590,6 +590,9 @@ def patch_js(js):
              "(h=>h?w.jsx(`span`,{className:`text-xs font-normal text-muted`,children:` · ${h}`}):null)(t.ai_on&&!t.ai?e(`aiStarting`):t.hint)]})})")
     # zoom-in cursor as an inline style (the app's stylesheet has no cursor-zoom-in class)
     js = js.replace("title:`Click to see it big`,", "title:`Click to see it big`,style:{cursor:`zoom-in`},")
+    # 30) rename "Camera selection" to "Camera view" (menu and page title)
+    js = one(js, "camSelect:`Camera selection`", "camSelect:`Camera view`")
+    js = one(js, "title:`Camera selection`", "title:`Camera view`")
     return js
 
 
