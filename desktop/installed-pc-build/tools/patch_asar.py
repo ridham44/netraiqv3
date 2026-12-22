@@ -491,7 +491,7 @@ def patch_js(js):
         "lab(`Person`,w.jsxs(`select`,{className:`field h-9 w-64 text-sm`,value:who,onChange:x=>setWho(x.target.value),children:[w.jsx(`option`,{value:``,children:`All people`}),(P?.people??[]).map(n=>w.jsx(`option`,{value:n,children:n},n))]})),"
         "lab(`From`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:from,max:today,onChange:x=>x.target.value&&setFrom(x.target.value)})),"
         "lab(`To`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:to,max:today,onChange:x=>x.target.value&&setTo(x.target.value)})),"
-        "w.jsxs(`label`,{className:`flex h-9 items-center gap-2 text-sm`,children:[w.jsx(`input`,{type:`checkbox`,checked:demo,onChange:x=>{setDemo(x.target.checked);setDep(``);setWho(``)}}),`Demo data`]}),w.jsx(j,{size:`sm`,icon:`download`,disabled:busy,onClick:pdf,children:busy?`Making PDF…`:`Download PDF`})]})})}),"
+        "w.jsx(j,{size:`sm`,icon:`download`,disabled:busy,onClick:pdf,children:busy?`Making PDF…`:`Download PDF`})]})})}),"
         "demo&&w.jsx(`p`,{className:`text-sm text-warn`,children:`Showing made-up demo data (5 departments, 12 people, unknown visitors). Nothing is saved. Untick Demo data to see your real data.`}),"
         # All departments
         "mode===`all`?(!OV?msg(`Loading…`):!deps.length?msg(`No departments yet. Create them in Departments, then set each door camera to In or Out in All cameras.`):w.jsxs(w.Fragment,{children:["
@@ -593,6 +593,9 @@ def patch_js(js):
     # 30) rename "Camera selection" to "Camera view" (menu and page title)
     js = one(js, "camSelect:`Camera selection`", "camSelect:`Camera view`")
     js = one(js, "title:`Camera selection`", "title:`Camera view`")
+    # 31) tagline: Visual Intelligence (was AI video analytics)
+    js = one(js, "brandSub:`AI video analytics`", "brandSub:`Visual Intelligence`")
+    js = one(js, "signInSub:`AI video analytics · sign in to your dashboard`", "signInSub:`Visual Intelligence · sign in to your dashboard`")
     return js
 
 
