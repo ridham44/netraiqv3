@@ -562,6 +562,16 @@ def patch_js(js):
                      ("at most 40 per person`", "at most 100 per person`")):
         assert js.count(old) >= 1, old
         js = js.replace(old, new)
+    # 27) faces page: "This is..." starts on the suggested person (Looks like X); choosing only selects; Save saves
+    js = one(js, "ee=r.useCallback(async()=>{let e=await fetch(`/api/staff/faces`)",
+             "[nqSel,setNqSel]=r.useState({}),nqV=g=>nqSel[g.key]??((i??[]).find(s=>s.name===g.guess?.name)?.id??``),"
+             "ee=r.useCallback(async()=>{let e=await fetch(`/api/staff/faces`)")
+    js = one(js, "w.jsxs(`select`,{className:`field min-w-0 flex-1 !py-1.5 text-sm`,value:``,disabled:C===n.key,onChange:e=>e.target.value&&ne(n,e.target.value),",
+             "w.jsxs(`select`,{className:`field min-w-0 flex-1 !py-1.5 text-sm`,value:nqV(n),disabled:C===n.key,onChange:e=>{let v=e.target.value;setNqSel(s=>({...s,[n.key]:v}))},")
+    js = one(js, "w.jsx(`option`,{value:`hide`,children:e(`fHide`)})]}),w.jsx(j,{variant:`outline`,size:`sm`,icon:`trash`,onClick:()=>ae(n),",
+             "w.jsx(`option`,{value:`hide`,children:e(`fHide`)})]}),"
+             "w.jsx(j,{size:`sm`,icon:`check`,disabled:!nqV(n)||!!C,loading:C===n.key,onClick:()=>ne(n,nqV(n)),className:`shrink-0`,children:`Save`}),"
+             "w.jsx(j,{variant:`outline`,size:`sm`,icon:`trash`,onClick:()=>ae(n),")
     return js
 
 
