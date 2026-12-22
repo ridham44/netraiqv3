@@ -9,7 +9,8 @@ Unicode true
 !endif
 !define EXE "NetraIQ Offline.exe"
 ; name people see (install folder, data folder and exe keep APPNAME)
-!define SHOWNAME "NetraIQ Vision"
+!define SHOWNAME "NetraIQ WorkPass"
+!define OLDSHOW "NetraIQ Vision"
 !ifndef OUTNAME
   !define OUTNAME "NetraIQ-Update-${UPD}"
 !endif
@@ -72,11 +73,24 @@ Section "Update"
   File "/oname=nvr-password.pending" "${PWFILE}"
 !endif
   ; shortcuts and Apps list show the new name
+  ; replace shortcuts made under an earlier name (NetraIQ Offline, NetraIQ Vision)
+  StrCpy $0 0
   IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +3
     Delete "$DESKTOP\${APPNAME}.lnk"
+    StrCpy $0 1
+  IfFileExists "$DESKTOP\${OLDSHOW}.lnk" 0 +3
+    Delete "$DESKTOP\${OLDSHOW}.lnk"
+    StrCpy $0 1
+  StrCmp $0 1 0 +2
     CreateShortcut "$DESKTOP\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
+  StrCpy $1 0
   IfFileExists "$SMPROGRAMS\${APPNAME}.lnk" 0 +3
     Delete "$SMPROGRAMS\${APPNAME}.lnk"
+    StrCpy $1 1
+  IfFileExists "$SMPROGRAMS\${OLDSHOW}.lnk" 0 +3
+    Delete "$SMPROGRAMS\${OLDSHOW}.lnk"
+    StrCpy $1 1
+  StrCmp $1 1 0 +2
     CreateShortcut "$SMPROGRAMS\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "DisplayName" "${SHOWNAME}"
 

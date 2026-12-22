@@ -4,7 +4,7 @@ Unicode true
 
 !define APPNAME "NetraIQ Offline"
 ; name people see (install folder, data folder and exe keep APPNAME)
-!define SHOWNAME "NetraIQ Vision"
+!define SHOWNAME "NetraIQ WorkPass"
 !define VERSION "1.0.1"
 !ifndef DISPVER
   !define DISPVER "${VERSION}"
@@ -52,8 +52,10 @@ Section "Install"
   File /r "stage-slim\*"
   WriteUninstaller "$INSTDIR\Uninstall ${APPNAME}.exe"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\NetraIQ Vision.lnk"
   CreateShortcut "$SMPROGRAMS\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
   Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$DESKTOP\NetraIQ Vision.lnk"
   CreateShortcut "$DESKTOP\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${SHOWNAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${DISPVER}"
@@ -73,6 +75,8 @@ Section "Uninstall"
   Delete "$DESKTOP\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${SHOWNAME}.lnk"
   Delete "$DESKTOP\${SHOWNAME}.lnk"
+  Delete "$SMPROGRAMS\NetraIQ Vision.lnk"
+  Delete "$DESKTOP\NetraIQ Vision.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete all ${APPNAME} data on this PC (cameras, staff faces, counts, photos)?" IDNO keep
