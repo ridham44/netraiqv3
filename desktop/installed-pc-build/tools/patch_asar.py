@@ -933,6 +933,10 @@ def patch_main(js):
              '    }\n    s.t = Date.now();')
     # 26) up to 100 training photos per person (was 40)
     js = one(js, "var MAX_PHOTOS = 40;", "var MAX_PHOTOS = 100;")
+    # 32) start with Windows: the installed app registers itself to open at every sign-in (cameras and AI start with it)
+    js = one(js, "  createWindow(port);\n  setupTray();\n",
+             "  createWindow(port);\n  setupTray();\n"
+             "  try {\n    if (import_electron4.app.isPackaged) import_electron4.app.setLoginItemSettings({ openAtLogin: true, path: process.execPath });\n  } catch {\n  }\n")
     return js
 
 

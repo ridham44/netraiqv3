@@ -9583,6 +9583,10 @@ import_electron4.app.whenReady().then(async () => {
   engines.start();
   createWindow(port);
   setupTray();
+  try {
+    if (import_electron4.app.isPackaged) import_electron4.app.setLoginItemSettings({ openAtLogin: true, path: process.execPath });
+  } catch {
+  }
   housekeeping();
   setInterval(housekeeping, 36e5).unref();
   log2.info(`NetraIQ Offline ${import_electron4.app.getVersion()} started (pictures on 127.0.0.1:${port})`);
