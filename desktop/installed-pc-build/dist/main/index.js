@@ -9434,7 +9434,7 @@ function createWindow(port) {
     height: 900,
     minWidth: 1e3,
     minHeight: 650,
-    title: "NetraIQ Offline",
+    title: "NetraIQ Vision",
     icon: icon(),
     show: false,
     autoHideMenuBar: true,
@@ -9496,9 +9496,9 @@ async function selfTest(dir, port) {
 }
 function setupTray() {
   tray = new import_electron4.Tray(icon().resize({ width: 16, height: 16 }));
-  tray.setToolTip("NetraIQ Offline: cameras are being analysed");
+  tray.setToolTip("NetraIQ Vision: cameras are being analysed");
   tray.setContextMenu(import_electron4.Menu.buildFromTemplate([
-    { label: "Open NetraIQ Offline", click: () => {
+    { label: "Open NetraIQ Vision", click: () => {
       win2?.show();
       win2?.focus();
     } },

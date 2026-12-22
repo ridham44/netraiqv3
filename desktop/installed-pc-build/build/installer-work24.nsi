@@ -6,7 +6,9 @@ Unicode true
 !include "FileFunc.nsh"
 
 !define APPNAME "NetraIQ Offline"
-!define TITLE "NetraIQ Work24"
+; name people see (install folder, data folder and exe keep APPNAME)
+!define SHOWNAME "NetraIQ Vision"
+!define TITLE "NetraIQ Vision Work24"
 !define VERSION "1.0.1"
 !ifndef DISPVER
   !define DISPVER "${VERSION}"
@@ -37,10 +39,10 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 !define MUI_UNICON "netraiq.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install ${TITLE}"
-!define MUI_WELCOMEPAGE_TEXT "This installs NetraIQ Offline with the Work24 data already set up:$\r$\n$\r$\n  - staff and their trained face photos$\r$\n  - cameras, NVR and departments$\r$\n  - people seen and counts so far$\r$\n$\r$\nThe NVR password is included, so the cameras connect straight away.$\r$\n$\r$\nClick Next to continue."
+!define MUI_WELCOMEPAGE_TEXT "This installs NetraIQ Vision with the Work24 data already set up:$\r$\n$\r$\n  - staff and their trained face photos$\r$\n  - cameras, NVR and departments$\r$\n  - people seen and counts so far$\r$\n$\r$\nThe NVR password is included, so the cameras connect straight away.$\r$\n$\r$\nClick Next to continue."
 !define MUI_FINISHPAGE_TEXT "${TITLE} is installed.$\r$\n$\r$\nStart it: the cameras connect by themselves. If a camera shows a login or network error, it says what to do."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
-!define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME}"
+!define MUI_FINISHPAGE_RUN_TEXT "Start ${SHOWNAME}"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -57,9 +59,11 @@ Section "App"
   SetOutPath "$INSTDIR"
   File /r "stage-slim\*"
   WriteUninstaller "$INSTDIR\Uninstall ${APPNAME}.exe"
-  CreateShortcut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\${EXE}"
-  CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APPNAME}"
+  Delete "$SMPROGRAMS\${APPNAME}.lnk"
+  CreateShortcut "$SMPROGRAMS\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
+  Delete "$DESKTOP\${APPNAME}.lnk"
+  CreateShortcut "$DESKTOP\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${SHOWNAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${DISPVER}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
@@ -98,6 +102,8 @@ Section "Uninstall"
   Sleep 1500
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${SHOWNAME}.lnk"
+  Delete "$DESKTOP\${SHOWNAME}.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete all ${APPNAME} data on this PC (cameras, staff faces, counts, photos)?" /SD IDNO IDNO keep

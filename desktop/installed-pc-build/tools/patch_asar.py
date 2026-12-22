@@ -596,6 +596,13 @@ def patch_js(js):
     # 31) tagline: Visual Intelligence (was AI video analytics)
     js = one(js, "brandSub:`AI video analytics`", "brandSub:`Visual Intelligence`")
     js = one(js, "signInSub:`AI video analytics · sign in to your dashboard`", "signInSub:`Visual Intelligence · sign in to your dashboard`")
+    # 33) shown name NetraIQ Vision: page title, sidebar logo text, PIN lock screen
+    js = one(js, "try{let e=localStorage.getItem(x);document.documentElement.dataset.theme=",
+             "document.title=`NetraIQ Vision`;try{let e=localStorage.getItem(x);document.documentElement.dataset.theme=")
+    js = one(js, "className:`block text-[15px] font-extrabold tracking-tight`,children:`NetraIQ Offline`}",
+             "className:`block text-[15px] font-extrabold tracking-tight`,children:`NetraIQ Vision`}")
+    js = one(js, "w.jsx(`h1`,{className:`text-lg font-bold`,children:`NetraIQ Offline`})", "w.jsx(`h1`,{className:`text-lg font-bold`,children:`NetraIQ Vision`})")
+    js = one(js, "lkEnter:`Enter the PIN to open NetraIQ Offline.`", "lkEnter:`Enter the PIN to open NetraIQ Vision.`")
     return js
 
 
@@ -937,6 +944,10 @@ def patch_main(js):
     js = one(js, "  createWindow(port);\n  setupTray();\n",
              "  createWindow(port);\n  setupTray();\n"
              "  try {\n    if (import_electron4.app.isPackaged) import_electron4.app.setLoginItemSettings({ openAtLogin: true, path: process.execPath });\n  } catch {\n  }\n")
+    # 33) shown name NetraIQ Vision: window title, tray tooltip and menu
+    js = one(js, '    title: "NetraIQ Offline",', '    title: "NetraIQ Vision",')
+    js = one(js, 'tray.setToolTip("NetraIQ Offline: cameras are being analysed");', 'tray.setToolTip("NetraIQ Vision: cameras are being analysed");')
+    js = one(js, '{ label: "Open NetraIQ Offline", click:', '{ label: "Open NetraIQ Vision", click:')
     return js
 
 

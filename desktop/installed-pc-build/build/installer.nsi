@@ -3,6 +3,8 @@ Unicode true
 !include "MUI2.nsh"
 
 !define APPNAME "NetraIQ Offline"
+; name people see (install folder, data folder and exe keep APPNAME)
+!define SHOWNAME "NetraIQ Vision"
 !define VERSION "1.0.1"
 !ifndef DISPVER
   !define DISPVER "${VERSION}"
@@ -11,19 +13,19 @@ Unicode true
 !define EXE "NetraIQ Offline.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
-Name "${APPNAME}"
+Name "${SHOWNAME}"
 OutFile "..\dist\NetraIQ-Offline-Setup-${DISPVER}-client.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APPNAME}"
 RequestExecutionLevel user
 SetCompressor lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
-BrandingText "${APPNAME} ${DISPVER}"
+BrandingText "${SHOWNAME} ${DISPVER}"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "${APPNAME}"
+VIAddVersionKey "ProductName" "${SHOWNAME}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
-VIAddVersionKey "FileDescription" "${APPNAME} Setup"
+VIAddVersionKey "FileDescription" "${SHOWNAME} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${DISPVER}"
 VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
@@ -32,7 +34,7 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 !define MUI_UNICON "netraiq.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
-!define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME}"
+!define MUI_FINISHPAGE_RUN_TEXT "Start ${SHOWNAME}"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -49,9 +51,11 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File /r "stage-slim\*"
   WriteUninstaller "$INSTDIR\Uninstall ${APPNAME}.exe"
-  CreateShortcut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\${EXE}"
-  CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APPNAME}"
+  Delete "$SMPROGRAMS\${APPNAME}.lnk"
+  CreateShortcut "$SMPROGRAMS\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
+  Delete "$DESKTOP\${APPNAME}.lnk"
+  CreateShortcut "$DESKTOP\${SHOWNAME}.lnk" "$INSTDIR\${EXE}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${SHOWNAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${DISPVER}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
@@ -67,6 +71,8 @@ Section "Uninstall"
   Sleep 1500
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${SHOWNAME}.lnk"
+  Delete "$DESKTOP\${SHOWNAME}.lnk"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete all ${APPNAME} data on this PC (cameras, staff faces, counts, photos)?" IDNO keep
