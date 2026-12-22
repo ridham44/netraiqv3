@@ -8400,8 +8400,15 @@ function nqDept() {
   if (nqDeptDb === db) return;
   db.exec("create table if not exists departments (id text primary key, name text not null, created_at text not null default (datetime('now')))");
   try { db.exec("alter table crossings add column dept_id text"); } catch {}
+  db.exec("create table if not exists dept_doors (camera_id text not null, dept_id text not null, door text not null, from_at text not null, to_at text)");
+  db.exec("create view if not exists persons as select id as person_id, name, role, 'staff' as type, created_at from staff");
+  db.exec("create view if not exists sightings as select c.id as sighting_id, c.camera_id, s.id as person_id, c.name as person_name, c.at as seen_at, c.dir, c.dept_id, c.photo from crossings c left join staff s on s.name = c.name");
   nqDeptDb = db;
+  if (!db.prepare("select 1 from dept_doors limit 1").get())
+    for (const c of cams()) if (c.settings?.dept_id && (c.settings.door === "in" || c.settings.door === "out"))
+      db.prepare("insert into dept_doors (camera_id, dept_id, door, from_at) values (?, ?, ?, ?)").run(c.id, c.settings.dept_id, c.settings.door, nqNow());
 }
+function nqNow() { const d = new Date(Date.now() - (/* @__PURE__ */ new Date()).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 19).replace("T", " "); }
 route("GET /api/departments", () => {
   nqDept();
   const camsMap = {};
@@ -8425,6 +8432,7 @@ route("PUT /api/departments/:id", ({ params, body: b }) => {
 route("DELETE /api/departments/:id", async ({ params }) => {
   nqDept();
   db.prepare("delete from departments where id = ?").run(params.id);
+  db.prepare("update dept_doors set to_at = ? where dept_id = ? and to_at is null").run(nqNow(), params.id);
   for (const r of db.prepare("select id, settings from cameras").all()) {
     const s = JSON.parse(r.settings || "{}");
     if (s.dept_id !== params.id) continue;
@@ -8451,19 +8459,55 @@ route("POST /api/camera-dept", async ({ body: b }) => {
   } else delete s.door;
   if (Object.keys(ai).length) s.ai = ai; else delete s.ai;
   db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), cam);
+  const now0 = nqNow(), cur0 = db.prepare("select dept_id, door from dept_doors where camera_id = ? and to_at is null").get(cam);
+  if (!cur0 || cur0.dept_id !== (dep && door ? dep : null) || cur0.door !== door) {
+    db.prepare("update dept_doors set to_at = ? where camera_id = ? and to_at is null").run(now0, cam);
+    if (dep && door) db.prepare("insert into dept_doors (camera_id, dept_id, door, from_at) values (?, ?, ?, ?)").run(cam, dep, door, now0);
+  }
   await engines.apply();
   return { ok: true };
 });
-route("GET /api/dept-people", () => {
+function nqRange(q) {
+  let from = DAY.test(q.get("from") ?? "") ? q.get("from") : localDay(), to = DAY.test(q.get("to") ?? "") ? q.get("to") : from;
+  if (to < from) [from, to] = [to, from];
+  return { from, to, demo: q.get("demo") === "1" };
+}
+function nqDemo(from, to) {
+  const deps = { "demo-acc": "Accounts", "demo-dev": "Developer", "demo-hr": "HR", "demo-sales": "Sales", "demo-test": "Testing" }, ids = Object.keys(deps);
+  const names = ["Aarav Shah", "Diya Patel", "Kabir Mehta", "Isha Desai", "Rohan Joshi", "Meera Iyer", "Arjun Rao", "Sneha Nair", "Vikram Singh", "Pooja Shah", "Nikhil Verma", "Ananya Das"];
+  const pad = (n) => String(n).padStart(2, "0"), now = nqNow(), ev = [];
+  for (let d = new Date(from + "T12:00:00"); d <= new Date(to + "T12:00:00"); d.setDate(d.getDate() + 1)) {
+    if (d.getDay() === 0) continue;
+    const day = d.toLocaleDateString("en-CA");
+    let seed = [...day].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483647, 7);
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const at = (m) => `${day} ${pad(Math.floor(m / 60))}:${pad(m % 60)}:${pad(Math.floor(rnd() * 60))}`;
+    names.forEach((name, k) => {
+      if (rnd() < 0.1) return;
+      let t = 9 * 60 + 10 + Math.floor(rnd() * 50);
+      const stops = 2 + Math.floor(rnd() * 3);
+      for (let s = 0; s < stops && t < 18 * 60; s++) {
+        const dep = s === 0 ? ids[k % ids.length] : ids[Math.floor(rnd() * ids.length)];
+        const stay = s === 0 ? 100 + Math.floor(rnd() * 140) : 10 + Math.floor(rnd() * 70);
+        ev.push({ at: at(t), day, dir: "in", dept_id: dep, name });
+        if (rnd() > 0.15) ev.push({ at: at(t + stay), day, dir: "out", dept_id: dep, name });
+        t += stay + 5 + Math.floor(rnd() * 40);
+      }
+    });
+    for (const dep of ids) { const n = 2 + Math.floor(rnd() * 8); for (let u = 0; u < n; u++) ev.push({ at: at(9 * 60 + Math.floor(rnd() * 540)), day, dir: "in", dept_id: dep, name: null }); }
+  }
+  return { deps, people: names, ev: ev.filter((e) => e.at <= now).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)) };
+}
+function nqEvents(from, to, demo) {
+  if (demo) return nqDemo(from, to);
   nqDept();
-  return { people: db.prepare("select name from staff union select name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };
-});
-route("GET /api/dept-report", ({ query: q }) => {
-  nqDept();
-  const person = str(q.get("person"), 80) || fail("Choose a person.");
-  const from = DAY.test(q.get("from") ?? "") ? q.get("from") : localDay(), to = DAY.test(q.get("to") ?? "") ? q.get("to") : from;
-  const deps = Object.fromEntries(db.prepare("select id, name from departments").all().map((d) => [d.id, d.name]));
-  const ev = db.prepare("select at, day, dir, dept_id from crossings where name = ? and dept_id is not null and dir in ('in', 'out') and day between ? and ? order by at").all(person, from, to);
+  return {
+    deps: Object.fromEntries(db.prepare("select id, name from departments").all().map((d) => [d.id, d.name])),
+    people: db.prepare("select name from staff union select name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name),
+    ev: db.prepare("select at, day, dir, dept_id, name from crossings where dept_id is not null and dir in ('in', 'out') and day between ? and ? order by at").all(from, to)
+  };
+}
+function nqVisits(ev, deps) {
   const T = (x) => Date.parse(String(x).replace(" ", "T")), today = localDay(), visits = [];
   let open = null;
   const close = (at, how) => { open.out = at; open.how = how; visits.push(open); open = null; };
@@ -8485,6 +8529,46 @@ route("GET /api/dept-report", ({ query: q }) => {
     v.minutes = v.in && v.out ? Math.round((T(v.out) - T(v.in)) / 6e4) : v.in ? Math.round((Date.now() - T(v.in)) / 6e4) : null;
     delete v.last;
   }
+  return visits;
+}
+function nqByName(ev) { const m = {}; for (const e of ev) if (e.name) (m[e.name] ??= []).push(e); return m; }
+route("GET /api/dept-people", ({ query: q }) => ({ people: nqEvents(localDay(), localDay(), q.get("demo") === "1").people }));
+route("GET /api/dept-overview", ({ query: q }) => {
+  const { from, to, demo } = nqRange(q), { deps, ev } = nqEvents(from, to, demo), rows = {}, known = new Set();
+  const R = (id) => rows[id] ??= { dept_id: id, dept: deps[id] ?? "(deleted department)", visits: 0, people: new Set(), unknown: 0, minutes: 0, timed: 0, hours: Array(24).fill(0), inside: 0 };
+  for (const id of Object.keys(deps)) R(id);
+  for (const e of ev) if (e.dir === "in") { const r = R(e.dept_id); r.hours[Number(String(e.at).slice(11, 13))]++; if (!e.name) { r.unknown++; r.visits++; } }
+  for (const [name, list] of Object.entries(nqByName(ev))) for (const v of nqVisits(list, deps)) {
+    const r = R(v.dept_id); r.visits++; r.people.add(name); known.add(name);
+    if (v.in && v.out) { r.minutes += v.minutes; r.timed++; }
+    if (v.how === "inside now") r.inside++;
+  }
+  const departments = Object.values(rows).map((r) => ({ dept_id: r.dept_id, dept: r.dept, visits: r.visits, people: r.people.size, unknown: r.unknown, minutes: r.minutes,
+    avg: r.timed ? Math.round(r.minutes / r.timed) : null, busiest: r.hours.some((x) => x) ? r.hours.indexOf(Math.max(...r.hours)) : null, inside: r.inside, hours: r.hours })).sort((a, b) => b.visits - a.visits);
+  return { from, to, demo, departments, totals: { visits: departments.reduce((a, d) => a + d.visits, 0), people: known.size, unknown: departments.reduce((a, d) => a + d.unknown, 0) } };
+});
+route("GET /api/dept-detail", ({ query: q }) => {
+  const { from, to, demo } = nqRange(q), { deps, ev } = nqEvents(from, to, demo), dep = String(q.get("dept") ?? "");
+  if (!deps[dep]) fail("Choose a department.");
+  const hours = Array(24).fill(0), people = {}, inside = [];
+  let unknown = 0, visits = 0, minutes = 0, timed = 0;
+  for (const e of ev) if (e.dir === "in" && e.dept_id === dep) { hours[Number(String(e.at).slice(11, 13))]++; if (!e.name) { unknown++; visits++; } }
+  for (const [name, list] of Object.entries(nqByName(ev))) for (const v of nqVisits(list, deps)) {
+    if (v.dept_id !== dep) continue;
+    const p = people[name] ??= { name, visits: 0, minutes: 0, first_in: null, last_out: null };
+    p.visits++; visits++;
+    if (v.in && v.out) { p.minutes += v.minutes; minutes += v.minutes; timed++; }
+    if (v.in && (!p.first_in || v.in < p.first_in)) p.first_in = v.in;
+    if (v.out && (!p.last_out || v.out > p.last_out)) p.last_out = v.out;
+    if (v.how === "inside now") inside.push(name);
+  }
+  return { from, to, demo, dept_id: dep, dept: deps[dep], visits, unknown, people_count: Object.keys(people).length, avg: timed ? Math.round(minutes / timed) : null, minutes,
+    busiest: hours.some((x) => x) ? hours.indexOf(Math.max(...hours)) : null, hours, inside, people: Object.values(people).sort((a, b) => b.visits - a.visits || b.minutes - a.minutes) };
+});
+route("GET /api/dept-report", ({ query: q }) => {
+  const person = str(q.get("person"), 80) || fail("Choose a person.");
+  const { from, to, demo } = nqRange(q), { deps, ev } = nqEvents(from, to, demo);
+  const visits = nqVisits(ev.filter((e) => e.name === person), deps);
   const sum = {};
   for (const v of visits) {
     const s = sum[v.dept] ??= { dept: v.dept, visits: 0, minutes: 0, first_in: null, last_out: null };

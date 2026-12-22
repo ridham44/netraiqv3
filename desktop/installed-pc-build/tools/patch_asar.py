@@ -287,31 +287,56 @@ def patch_js(js):
         "ed===x.id?w.jsx(j,{size:`sm`,icon:`check`,onClick:()=>ren(x.id),children:`Save`}):w.jsx(j,{size:`sm`,variant:`outline`,icon:`edit`,onClick:()=>{setEd(x.id);setEn(x.name)},children:`Rename`}),"
         "w.jsx(j,{size:`sm`,variant:`ghost`,icon:`trash`,onClick:()=>del(x.id,x.name),children:`Delete`})]},x.id))}):w.jsx(`p`,{className:`text-sm text-muted`,children:`No departments yet. Add one above.`})})]})]})}"
         # Department report page
-        "function NqDeptReport(){let[P]=d(`/api/dept-people`,15e3),today=wt(new Date),[who,setWho]=r.useState(``),[from,setFrom]=r.useState(today),[to,setTo]=r.useState(today),"
-        "[rep]=d(who?`/api/dept-report?person=${encodeURIComponent(who)}&from=${from}&to=${to<from?from:to}`:`/api/dept-people`,1e4),R=who&&rep?.visits&&rep.person===who?rep:null,"
-        "hm=m=>m==null?`–`:m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`,tm=x=>x?String(x).slice(11,16):`–`,"
-        "csv=()=>{let rows=[[`Date`,`Department`,`In`,`Out`,`Minutes`,`How it ended`],...R.visits.map(v=>[v.day,v.dept,tm(v.in),tm(v.out),v.minutes??``,v.how])];"
-        "let bl=new Blob([rows.map(q=>q.map(c=>`\"${String(c).replace(/\"/g,`\"\"`)}\"`).join(`,`)).join(`\\n`)],{type:`text/csv`});let a=document.createElement(`a`);a.href=URL.createObjectURL(bl);a.download=`${who} ${from} to ${to}.csv`;a.click()},"
-        "days=R?[...new Set(R.visits.map(v=>v.day))]:[],cell={padding:`8px 16px 8px 0`,textAlign:`left`};"
-        "return w.jsxs(`div`,{className:`space-y-6`,children:[w.jsx(ie,{eyebrow:`Report`,icon:`file`,title:`Department report`,description:`Pick a person and dates: which departments they were in, from when to when, how many times and for how long.`}),"
+        "function NqDeptReport(){let today=wt(new Date),[mode,setMode]=r.useState(`all`),[demo,setDemo]=r.useState(!1),[from,setFrom]=r.useState(today),[to,setTo]=r.useState(today),[dep,setDep]=r.useState(``),[who,setWho]=r.useState(``),"
+        "qs=`from=${from}&to=${to}${demo?`&demo=1`:``}`,[P]=d(`/api/dept-people${demo?`?demo=1`:``}`,15e3),[OVr]=d(`/api/dept-overview?${qs}`,1e4),"
+        "[DT]=d(mode===`dept`&&dep?`/api/dept-detail?dept=${encodeURIComponent(dep)}&${qs}`:`/api/dept-overview?${qs}`,1e4),"
+        "[PR]=d(mode===`person`&&who?`/api/dept-report?person=${encodeURIComponent(who)}&${qs}`:`/api/dept-overview?${qs}`,1e4),"
+        "OV=OVr&&OVr.demo===demo?OVr:null,deps=OV?.departments??[],D=mode===`dept`&&DT?.dept_id===dep&&DT.demo===demo?DT:null,R=mode===`person`&&PR?.person===who&&PR?.visits?PR:null,"
+        "hm=m=>m==null?`–`:m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`,tm=x=>x?String(x).slice(11,16):`–`,hh=h=>h==null?`–`:`${String(h).padStart(2,`0`)}:00`,"
+        "cell={padding:`8px 16px 8px 0`,textAlign:`left`},"
+        "dl=(name,rows)=>{let bl=new Blob([rows.map(q=>q.map(c=>`\"${String(c??``).replace(/\"/g,`\"\"`)}\"`).join(`,`)).join(`\\n`)],{type:`text/csv`});let a=document.createElement(`a`);a.href=URL.createObjectURL(bl);a.download=`${name}.csv`;a.click()},"
+        "csvBtn=(name,rows)=>w.jsx(j,{size:`sm`,variant:`outline`,icon:`download`,onClick:()=>dl(name,rows),children:`Export CSV`}),"
+        "Tbl=(heads,rows,onRow)=>w.jsx(`div`,{style:{overflowX:`auto`},children:w.jsxs(`table`,{className:`w-full text-sm`,children:[w.jsx(`thead`,{children:w.jsx(`tr`,{className:`text-xs text-muted`,children:heads.map(h=>w.jsx(`th`,{className:`font-medium`,style:cell,children:h},h))})}),"
+        "w.jsx(`tbody`,{children:rows.map((rw,k)=>w.jsx(`tr`,{className:`border-t border-line`,style:onRow?{cursor:`pointer`}:void 0,onClick:onRow?()=>onRow(k):void 0,children:rw.map((c,jj)=>w.jsx(`td`,{className:jj===0?`font-semibold`:`num`,style:cell,children:c},jj))},k))})]})}),"
+        "Bars=(vals,labels)=>{let mx=Math.max(1,...vals);return w.jsx(`div`,{className:`grid gap-2`,children:vals.map((v,k)=>w.jsxs(`div`,{className:`flex items-center gap-3 text-sm`,children:[w.jsx(`span`,{className:`truncate`,style:{width:`140px`},children:labels[k]}),"
+        "w.jsx(`div`,{className:`flex-1 overflow-hidden rounded-full`,style:{height:`12px`,background:`rgba(127,127,127,.2)`},children:w.jsx(`div`,{className:`h-full rounded-full`,style:{width:`${v/mx*100}%`,background:`#7c3aed`}})}),w.jsx(`span`,{className:`num`,style:{width:`44px`,textAlign:`right`},children:v})]},k))})},"
+        "Hours=hs=>{let mx=Math.max(1,...hs);return w.jsxs(`div`,{children:[w.jsx(`div`,{className:`flex items-end gap-1`,style:{height:`120px`},children:hs.map((v,h)=>w.jsx(`div`,{title:`${hh(h)}: ${v}`,style:{flex:1,height:`${v/mx*100}%`,minHeight:v?`3px`:`0`,background:`#7c3aed`,borderRadius:`3px 3px 0 0`}},h))}),"
+        "w.jsx(`div`,{className:`flex gap-1 text-[10px] text-muted`,style:{marginTop:`4px`},children:hs.map((v,h)=>w.jsx(`span`,{style:{flex:1,textAlign:`center`},children:h%3===0?String(h).padStart(2,`0`):``},h))})]})},"
+        "tiles=items=>w.jsx(`div`,{className:`grid gap-3`,style:{gridTemplateColumns:`repeat(auto-fit,minmax(180px,1fr))`},children:items.map(([l,v,ic])=>w.jsx(on,{label:l,value:v,icon:ic??`users`},l))}),"
+        "msg=x=>w.jsx(`p`,{className:`text-sm text-muted`,children:x}),lab=(l,el)=>w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[l,el]}),"
+        "days=R?[...new Set(R.visits.map(v=>v.day))]:[];"
+        "return w.jsxs(`div`,{className:`space-y-6`,children:[w.jsx(ie,{eyebrow:`Report`,icon:`file`,title:`Department report`,description:`All departments at a glance, one department, or one person: visits, people, unknown visitors and time spent.`}),"
         "w.jsx(F,{children:w.jsx(we,{children:w.jsxs(`div`,{className:`flex flex-wrap items-end gap-3`,children:["
-        "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`Person`,w.jsxs(`select`,{className:`field h-9 w-64 text-sm`,value:who,onChange:x=>setWho(x.target.value),children:["
-        "w.jsx(`option`,{value:``,children:`Choose a person…`}),(P?.people??[]).map(n=>w.jsx(`option`,{value:n,children:n},n))]})]}),"
-        "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`From`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:from,max:today,onChange:x=>x.target.value&&setFrom(x.target.value)})]}),"
-        "w.jsxs(`label`,{className:`grid gap-1 text-xs text-muted`,children:[`To`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:to,max:today,onChange:x=>x.target.value&&setTo(x.target.value)})]}),"
-        "R&&R.visits.length>0&&w.jsx(j,{size:`sm`,variant:`outline`,icon:`download`,onClick:csv,children:`Export CSV`})]})})}),"
-        "!who?w.jsx(`p`,{className:`text-sm text-muted`,children:`Choose a staff member to see their department visits.`})"
-        ":!R?w.jsx(`p`,{className:`text-sm text-muted`,children:`Loading…`})"
-        ":!R.visits.length?w.jsx(`p`,{className:`text-sm text-muted`,children:`No department visits for ${who} in this period.`})"
-        ":w.jsxs(w.Fragment,{children:[w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`Summary`,description:R.from===R.to?R.from:`${R.from} to ${R.to}`}),"
-        "w.jsx(we,{children:w.jsx(`div`,{className:`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3`,children:R.summary.map(s=>w.jsxs(`div`,{className:`rounded-xl bg-subtle/50 p-4 ring-1 ring-line`,children:["
+        "lab(`View`,w.jsx(me,{value:mode,onChange:setMode,options:[{value:`all`,label:`All departments`},{value:`dept`,label:`Department`},{value:`person`,label:`Person`}]})),"
+        "mode===`dept`&&lab(`Department`,w.jsxs(`select`,{className:`field h-9 w-64 text-sm`,value:dep,onChange:x=>setDep(x.target.value),children:[w.jsx(`option`,{value:``,children:`Choose a department…`}),deps.map(x=>w.jsx(`option`,{value:x.dept_id,children:x.dept},x.dept_id))]})),"
+        "mode===`person`&&lab(`Person`,w.jsxs(`select`,{className:`field h-9 w-64 text-sm`,value:who,onChange:x=>setWho(x.target.value),children:[w.jsx(`option`,{value:``,children:`Choose a person…`}),(P?.people??[]).map(n=>w.jsx(`option`,{value:n,children:n},n))]})),"
+        "lab(`From`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:from,max:today,onChange:x=>x.target.value&&setFrom(x.target.value)})),"
+        "lab(`To`,w.jsx(`input`,{type:`date`,className:`field h-9 text-sm`,value:to,max:today,onChange:x=>x.target.value&&setTo(x.target.value)})),"
+        "w.jsxs(`label`,{className:`flex h-9 items-center gap-2 text-sm`,children:[w.jsx(`input`,{type:`checkbox`,checked:demo,onChange:x=>{setDemo(x.target.checked);setDep(``);setWho(``)}}),`Demo data`]})]})})}),"
+        "demo&&w.jsx(`p`,{className:`text-sm text-warn`,children:`Showing made-up demo data (5 departments, 12 people, unknown visitors). Nothing is saved. Untick Demo data to see your real data.`}),"
+        # All departments
+        "mode===`all`?(!OV?msg(`Loading…`):!deps.length?msg(`No departments yet. Create them in Departments, then set each door camera to In or Out in All cameras.`):w.jsxs(w.Fragment,{children:["
+        "tiles([[`Visits`,OV.totals.visits,`arrowRight`],[`Known people`,OV.totals.people],[`Unknown people`,OV.totals.unknown],[`Most visited`,deps[0].visits?deps[0].dept:`–`,`grid`]]),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`Most visited departments`,description:OV.from===OV.to?OV.from:`${OV.from} to ${OV.to}`}),w.jsx(we,{children:Bars(deps.map(x=>x.visits),deps.map(x=>x.dept))})]}),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`All departments`,description:`Click a department to see who visited it.`,"
+        "actions:csvBtn(`Departments ${OV.from} to ${OV.to}`,[[`Department`,`Visits`,`Known people`,`Unknown people`,`Total minutes`,`Avg minutes per visit`,`Busiest hour`,`Inside now`],...deps.map(x=>[x.dept,x.visits,x.people,x.unknown,x.minutes,x.avg??``,hh(x.busiest),x.inside])])}),"
+        "w.jsx(we,{children:Tbl([`Department`,`Visits`,`Known people`,`Unknown people`,`Total time`,`Avg per visit`,`Busiest hour`,`Inside now`],deps.map(x=>[x.dept,x.visits,x.people,x.unknown,hm(x.minutes),hm(x.avg),hh(x.busiest),x.inside]),k=>{setDep(deps[k].dept_id);setMode(`dept`)})})]})]}))"
+        # One department
+        ":mode===`dept`?(!dep?msg(`Choose a department.`):!D?msg(`Loading…`):w.jsxs(w.Fragment,{children:["
+        "tiles([[`Visits`,D.visits,`arrowRight`],[`Known people`,D.people_count],[`Unknown people`,D.unknown],[`Avg per visit`,hm(D.avg),`activity`],[`Busiest hour`,hh(D.busiest),`activity`],[`Inside now`,D.inside.length]]),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`activity`,title:`People coming in by hour`,description:`${D.dept} · ${D.from===D.to?D.from:`${D.from} to ${D.to}`}`}),w.jsx(we,{children:Hours(D.hours)})]}),"
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:`Who visited ${D.dept}`,description:D.unknown?`Plus ${D.unknown} unknown ${D.unknown===1?`person`:`people`} (not recognised by face). Click a person for their report.`:`Click a person for their report.`,count:D.people.length,"
+        "actions:csvBtn(`${D.dept} ${D.from} to ${D.to}`,[[`Person`,`Visits`,`Total minutes`,`First in`,`Last out`],...D.people.map(x=>[x.name,x.visits,x.minutes,tm(x.first_in),tm(x.last_out)]),[`Unknown people`,D.unknown,``,``,``]])}),"
+        "w.jsx(we,{children:D.people.length?Tbl([`Person`,`Visits`,`Total time`,`First in`,`Last out`],D.people.map(x=>[x.name,x.visits,hm(x.minutes),tm(x.first_in),tm(x.last_out)]),k=>{setWho(D.people[k].name);setMode(`person`)}):msg(`No known people in this period.`)})]}),"
+        "D.inside.length>0&&w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:`Inside now`,count:D.inside.length}),w.jsx(we,{children:msg(D.inside.join(`, `))})]})]}))"
+        # One person
+        ":(!who?msg(`Choose a person.`):!R?msg(`Loading…`):!R.visits.length?msg(`No department visits for ${who} in this period.`):w.jsxs(w.Fragment,{children:["
+        "w.jsxs(F,{children:[w.jsx(I,{icon:`grid`,title:`Summary`,description:`${who} · ${R.from===R.to?R.from:`${R.from} to ${R.to}`}`,"
+        "actions:csvBtn(`${who} ${R.from} to ${R.to}`,[[`Date`,`Department`,`In`,`Out`,`Minutes`,`How it ended`],...R.visits.map(v=>[v.day,v.dept,tm(v.in),tm(v.out),v.minutes??``,v.how])])}),"
+        "w.jsx(we,{children:w.jsx(`div`,{className:`grid gap-3`,style:{gridTemplateColumns:`repeat(auto-fit,minmax(220px,1fr))`},children:R.summary.map(s=>w.jsxs(`div`,{className:`rounded-xl bg-subtle/50 p-4 ring-1 ring-line`,children:["
         "w.jsx(`p`,{className:`font-semibold`,children:s.dept}),w.jsx(`p`,{className:`num text-2xl font-bold`,children:hm(s.minutes)}),"
         "w.jsx(`p`,{className:`text-xs text-muted`,children:`${s.visits} visit${s.visits===1?``:`s`} · first in ${tm(s.first_in)} · last out ${tm(s.last_out)}`})]},s.dept))})})]}),"
-        "days.map(dy=>w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:dy,count:R.visits.filter(v=>v.day===dy).length}),w.jsx(we,{children:w.jsx(`div`,{style:{overflowX:`auto`},children:w.jsxs(`table`,{className:`w-full text-sm`,children:["
-        "w.jsx(`thead`,{children:w.jsx(`tr`,{className:`text-xs text-muted`,children:[`Department`,`In`,`Out`,`Time spent`,`How it ended`].map(h=>w.jsx(`th`,{className:`font-medium`,style:cell,children:h},h))})}),"
-        "w.jsx(`tbody`,{children:R.visits.filter(v=>v.day===dy).map((v,k)=>w.jsxs(`tr`,{className:`border-t border-line`,children:["
-        "w.jsx(`td`,{className:`font-semibold`,style:cell,children:v.dept}),w.jsx(`td`,{className:`num`,style:cell,children:tm(v.in)}),w.jsx(`td`,{className:`num`,style:cell,children:tm(v.out)}),"
-        "w.jsx(`td`,{className:`num`,style:cell,children:hm(v.minutes)}),w.jsx(`td`,{className:`text-muted`,style:cell,children:v.how})]},k))})]})})})]},dy))]})]})}"
+        "days.map(dy=>w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:dy,count:R.visits.filter(v=>v.day===dy).length}),w.jsx(we,{children:Tbl([`Department`,`In`,`Out`,`Time spent`,`How it ended`],R.visits.filter(v=>v.day===dy).map(v=>[v.dept,tm(v.in),tm(v.out),hm(v.minutes),v.how]))})]},dy))]}))]})}"
         "function nn({cams:e,current:t,onPick:n,tx:i}){")
     js = one(js, "label:`AI ${t.name}`})]})]},t.key)", "label:`AI ${t.name}`})]}),w.jsx(NqCamDept,{cam:t})]},t.key)")
     js = one(js, "{href:`/camsel`,label:`camSelect`,hint:`camSelectHint`,icon:`camera`},",
@@ -370,8 +395,15 @@ def patch_main(js):
              '  if (nqDeptDb === db) return;\n'
              '  db.exec("create table if not exists departments (id text primary key, name text not null, created_at text not null default (datetime(\'now\')))");\n'
              '  try { db.exec("alter table crossings add column dept_id text"); } catch {}\n'
+             '  db.exec("create table if not exists dept_doors (camera_id text not null, dept_id text not null, door text not null, from_at text not null, to_at text)");\n'
+             '  db.exec("create view if not exists persons as select id as person_id, name, role, \'staff\' as type, created_at from staff");\n'
+             '  db.exec("create view if not exists sightings as select c.id as sighting_id, c.camera_id, s.id as person_id, c.name as person_name, c.at as seen_at, c.dir, c.dept_id, c.photo from crossings c left join staff s on s.name = c.name");\n'
              '  nqDeptDb = db;\n'
+             '  if (!db.prepare("select 1 from dept_doors limit 1").get())\n'
+             '    for (const c of cams()) if (c.settings?.dept_id && (c.settings.door === "in" || c.settings.door === "out"))\n'
+             '      db.prepare("insert into dept_doors (camera_id, dept_id, door, from_at) values (?, ?, ?, ?)").run(c.id, c.settings.dept_id, c.settings.door, nqNow());\n'
              '}\n'
+             'function nqNow() { const d = new Date(Date.now() - (/* @__PURE__ */ new Date()).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 19).replace("T", " "); }\n'
              'route("GET /api/departments", () => {\n'
              '  nqDept();\n'
              '  const camsMap = {};\n'
@@ -395,6 +427,7 @@ def patch_main(js):
              'route("DELETE /api/departments/:id", async ({ params }) => {\n'
              '  nqDept();\n'
              '  db.prepare("delete from departments where id = ?").run(params.id);\n'
+             '  db.prepare("update dept_doors set to_at = ? where dept_id = ? and to_at is null").run(nqNow(), params.id);\n'
              '  for (const r of db.prepare("select id, settings from cameras").all()) {\n'
              '    const s = JSON.parse(r.settings || "{}");\n'
              '    if (s.dept_id !== params.id) continue;\n'
@@ -421,19 +454,56 @@ def patch_main(js):
              '  } else delete s.door;\n'
              '  if (Object.keys(ai).length) s.ai = ai; else delete s.ai;\n'
              '  db.prepare("update cameras set settings = ? where id = ?").run(JSON.stringify(s), cam);\n'
+             '  const now0 = nqNow(), cur0 = db.prepare("select dept_id, door from dept_doors where camera_id = ? and to_at is null").get(cam);\n'
+             '  if (!cur0 || cur0.dept_id !== (dep && door ? dep : null) || cur0.door !== door) {\n'
+             '    db.prepare("update dept_doors set to_at = ? where camera_id = ? and to_at is null").run(now0, cam);\n'
+             '    if (dep && door) db.prepare("insert into dept_doors (camera_id, dept_id, door, from_at) values (?, ?, ?, ?)").run(cam, dep, door, now0);\n'
+             '  }\n'
              '  await engines.apply();\n'
              '  return { ok: true };\n'
              '});\n'
-             'route("GET /api/dept-people", () => {\n'
+             # --- shared report helpers: date range, events (real or demo), the visit rules ---
+             'function nqRange(q) {\n'
+             '  let from = DAY.test(q.get("from") ?? "") ? q.get("from") : localDay(), to = DAY.test(q.get("to") ?? "") ? q.get("to") : from;\n'
+             '  if (to < from) [from, to] = [to, from];\n'
+             '  return { from, to, demo: q.get("demo") === "1" };\n'
+             '}\n'
+             'function nqDemo(from, to) {\n'
+             '  const deps = { "demo-acc": "Accounts", "demo-dev": "Developer", "demo-hr": "HR", "demo-sales": "Sales", "demo-test": "Testing" }, ids = Object.keys(deps);\n'
+             '  const names = ["Aarav Shah", "Diya Patel", "Kabir Mehta", "Isha Desai", "Rohan Joshi", "Meera Iyer", "Arjun Rao", "Sneha Nair", "Vikram Singh", "Pooja Shah", "Nikhil Verma", "Ananya Das"];\n'
+             '  const pad = (n) => String(n).padStart(2, "0"), now = nqNow(), ev = [];\n'
+             '  for (let d = new Date(from + "T12:00:00"); d <= new Date(to + "T12:00:00"); d.setDate(d.getDate() + 1)) {\n'
+             '    if (d.getDay() === 0) continue;\n'
+             '    const day = d.toLocaleDateString("en-CA");\n'
+             '    let seed = [...day].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483647, 7);\n'
+             '    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;\n'
+             '    const at = (m) => `${day} ${pad(Math.floor(m / 60))}:${pad(m % 60)}:${pad(Math.floor(rnd() * 60))}`;\n'
+             '    names.forEach((name, k) => {\n'
+             '      if (rnd() < 0.1) return;\n'
+             '      let t = 9 * 60 + 10 + Math.floor(rnd() * 50);\n'
+             '      const stops = 2 + Math.floor(rnd() * 3);\n'
+             '      for (let s = 0; s < stops && t < 18 * 60; s++) {\n'
+             '        const dep = s === 0 ? ids[k % ids.length] : ids[Math.floor(rnd() * ids.length)];\n'
+             '        const stay = s === 0 ? 100 + Math.floor(rnd() * 140) : 10 + Math.floor(rnd() * 70);\n'
+             '        ev.push({ at: at(t), day, dir: "in", dept_id: dep, name });\n'
+             '        if (rnd() > 0.15) ev.push({ at: at(t + stay), day, dir: "out", dept_id: dep, name });\n'
+             '        t += stay + 5 + Math.floor(rnd() * 40);\n'
+             '      }\n'
+             '    });\n'
+             '    for (const dep of ids) { const n = 2 + Math.floor(rnd() * 8); for (let u = 0; u < n; u++) ev.push({ at: at(9 * 60 + Math.floor(rnd() * 540)), day, dir: "in", dept_id: dep, name: null }); }\n'
+             '  }\n'
+             '  return { deps, people: names, ev: ev.filter((e) => e.at <= now).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)) };\n'
+             '}\n'
+             'function nqEvents(from, to, demo) {\n'
+             '  if (demo) return nqDemo(from, to);\n'
              '  nqDept();\n'
-             '  return { people: db.prepare("select name from staff union select name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name) };\n'
-             '});\n'
-             'route("GET /api/dept-report", ({ query: q }) => {\n'
-             '  nqDept();\n'
-             '  const person = str(q.get("person"), 80) || fail("Choose a person.");\n'
-             '  const from = DAY.test(q.get("from") ?? "") ? q.get("from") : localDay(), to = DAY.test(q.get("to") ?? "") ? q.get("to") : from;\n'
-             '  const deps = Object.fromEntries(db.prepare("select id, name from departments").all().map((d) => [d.id, d.name]));\n'
-             '  const ev = db.prepare("select at, day, dir, dept_id from crossings where name = ? and dept_id is not null and dir in (\'in\', \'out\') and day between ? and ? order by at").all(person, from, to);\n'
+             '  return {\n'
+             '    deps: Object.fromEntries(db.prepare("select id, name from departments").all().map((d) => [d.id, d.name])),\n'
+             '    people: db.prepare("select name from staff union select name from crossings where name is not null and dept_id is not null order by name collate nocase").all().map((r) => r.name),\n'
+             '    ev: db.prepare("select at, day, dir, dept_id, name from crossings where dept_id is not null and dir in (\'in\', \'out\') and day between ? and ? order by at").all(from, to)\n'
+             '  };\n'
+             '}\n'
+             'function nqVisits(ev, deps) {\n'
              '  const T = (x) => Date.parse(String(x).replace(" ", "T")), today = localDay(), visits = [];\n'
              '  let open = null;\n'
              '  const close = (at, how) => { open.out = at; open.how = how; visits.push(open); open = null; };\n'
@@ -455,6 +525,49 @@ def patch_main(js):
              '    v.minutes = v.in && v.out ? Math.round((T(v.out) - T(v.in)) / 6e4) : v.in ? Math.round((Date.now() - T(v.in)) / 6e4) : null;\n'
              '    delete v.last;\n'
              '  }\n'
+             '  return visits;\n'
+             '}\n'
+             'function nqByName(ev) { const m = {}; for (const e of ev) if (e.name) (m[e.name] ??= []).push(e); return m; }\n'
+             'route("GET /api/dept-people", ({ query: q }) => ({ people: nqEvents(localDay(), localDay(), q.get("demo") === "1").people }));\n'
+             # All departments: ranked by visits, unknown people counted
+             'route("GET /api/dept-overview", ({ query: q }) => {\n'
+             '  const { from, to, demo } = nqRange(q), { deps, ev } = nqEvents(from, to, demo), rows = {}, known = new Set();\n'
+             '  const R = (id) => rows[id] ??= { dept_id: id, dept: deps[id] ?? "(deleted department)", visits: 0, people: new Set(), unknown: 0, minutes: 0, timed: 0, hours: Array(24).fill(0), inside: 0 };\n'
+             '  for (const id of Object.keys(deps)) R(id);\n'
+             '  for (const e of ev) if (e.dir === "in") { const r = R(e.dept_id); r.hours[Number(String(e.at).slice(11, 13))]++; if (!e.name) { r.unknown++; r.visits++; } }\n'
+             '  for (const [name, list] of Object.entries(nqByName(ev))) for (const v of nqVisits(list, deps)) {\n'
+             '    const r = R(v.dept_id); r.visits++; r.people.add(name); known.add(name);\n'
+             '    if (v.in && v.out) { r.minutes += v.minutes; r.timed++; }\n'
+             '    if (v.how === "inside now") r.inside++;\n'
+             '  }\n'
+             '  const departments = Object.values(rows).map((r) => ({ dept_id: r.dept_id, dept: r.dept, visits: r.visits, people: r.people.size, unknown: r.unknown, minutes: r.minutes,\n'
+             '    avg: r.timed ? Math.round(r.minutes / r.timed) : null, busiest: r.hours.some((x) => x) ? r.hours.indexOf(Math.max(...r.hours)) : null, inside: r.inside, hours: r.hours })).sort((a, b) => b.visits - a.visits);\n'
+             '  return { from, to, demo, departments, totals: { visits: departments.reduce((a, d) => a + d.visits, 0), people: known.size, unknown: departments.reduce((a, d) => a + d.unknown, 0) } };\n'
+             '});\n'
+             # One department: who visited, by hour, inside now
+             'route("GET /api/dept-detail", ({ query: q }) => {\n'
+             '  const { from, to, demo } = nqRange(q), { deps, ev } = nqEvents(from, to, demo), dep = String(q.get("dept") ?? "");\n'
+             '  if (!deps[dep]) fail("Choose a department.");\n'
+             '  const hours = Array(24).fill(0), people = {}, inside = [];\n'
+             '  let unknown = 0, visits = 0, minutes = 0, timed = 0;\n'
+             '  for (const e of ev) if (e.dir === "in" && e.dept_id === dep) { hours[Number(String(e.at).slice(11, 13))]++; if (!e.name) { unknown++; visits++; } }\n'
+             '  for (const [name, list] of Object.entries(nqByName(ev))) for (const v of nqVisits(list, deps)) {\n'
+             '    if (v.dept_id !== dep) continue;\n'
+             '    const p = people[name] ??= { name, visits: 0, minutes: 0, first_in: null, last_out: null };\n'
+             '    p.visits++; visits++;\n'
+             '    if (v.in && v.out) { p.minutes += v.minutes; minutes += v.minutes; timed++; }\n'
+             '    if (v.in && (!p.first_in || v.in < p.first_in)) p.first_in = v.in;\n'
+             '    if (v.out && (!p.last_out || v.out > p.last_out)) p.last_out = v.out;\n'
+             '    if (v.how === "inside now") inside.push(name);\n'
+             '  }\n'
+             '  return { from, to, demo, dept_id: dep, dept: deps[dep], visits, unknown, people_count: Object.keys(people).length, avg: timed ? Math.round(minutes / timed) : null, minutes,\n'
+             '    busiest: hours.some((x) => x) ? hours.indexOf(Math.max(...hours)) : null, hours, inside, people: Object.values(people).sort((a, b) => b.visits - a.visits || b.minutes - a.minutes) };\n'
+             '});\n'
+             # One person
+             'route("GET /api/dept-report", ({ query: q }) => {\n'
+             '  const person = str(q.get("person"), 80) || fail("Choose a person.");\n'
+             '  const { from, to, demo } = nqRange(q), { deps, ev } = nqEvents(from, to, demo);\n'
+             '  const visits = nqVisits(ev.filter((e) => e.name === person), deps);\n'
              '  const sum = {};\n'
              '  for (const v of visits) {\n'
              '    const s = sum[v.dept] ??= { dept: v.dept, visits: 0, minutes: 0, first_in: null, last_out: null };\n'
