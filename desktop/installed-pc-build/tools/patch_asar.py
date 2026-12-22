@@ -445,12 +445,11 @@ def patch_js(js):
         "function NqCamDept({cam:c}){let t=fe(),[D,R]=d(`/api/departments`,1e4),id=c.id??c.key,cur=D?.cams?.[id]??{},"
         "set=async(k,v)=>{let n={dept_id:cur.dept_id??null,door:cur.door??null,[k]:v&&v!==`none`?v:null};let res=await u(`POST`,`/api/camera-dept`,{cam:id,...n});"
         "res.ok?(t(`success`,n.dept_id?`Saved. The AI restarts on this camera (about 10 s).`:`Department removed`),R()):t(`error`,res.data.error??`Error`)};"
-        "return w.jsxs(`div`,{className:`grid grid-cols-2 gap-2 border-t border-line px-4 py-3`,children:["
+        "return w.jsxs(`div`,{className:`border-t border-line px-4 py-3`,style:{display:`grid`,gridTemplateColumns:`minmax(0,1fr) minmax(0,1fr)`,gap:`8px`},children:["
         "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id??``,onChange:x=>set(`dept_id`,x.target.value),\"aria-label\":`Department`,children:["
         "w.jsx(`option`,{value:``,children:`No department`}),(D?.departments??[]).map(x=>w.jsx(`option`,{value:x.id,children:x.name},x.id))]}),"
         "w.jsxs(`select`,{className:`field h-9 w-full text-sm`,value:cur.dept_id&&(cur.door===`in`||cur.door===`out`)?cur.door:`none`,disabled:!cur.dept_id,onChange:x=>set(`door`,x.target.value),\"aria-label\":`In or out`,children:["
-        "w.jsx(`option`,{value:`none`,children:`None`}),w.jsx(`option`,{value:`in`,children:`In`}),w.jsx(`option`,{value:`out`,children:`Out`})]}),"
-        "cur.dept_id&&!c.ai_on&&w.jsx(`p`,{className:`text-[11px] text-warn`,style:{gridColumn:`1 / -1`},children:`AI is off: this door is not counted. Turn AI on above.`})]})}"
+        "w.jsx(`option`,{value:`none`,children:`None`}),w.jsx(`option`,{value:`in`,children:`In`}),w.jsx(`option`,{value:`out`,children:`Out`})]})]})}"
         # Departments page
         "function NqDepts(){let t=fe(),[D,R]=d(`/api/departments`,5e3),[nm,setNm]=r.useState(``),[ed,setEd]=r.useState(null),[en,setEn]=r.useState(``),"
         "add=async()=>{if(!nm.trim())return;let x=await u(`POST`,`/api/departments`,{name:nm.trim()});x.ok?(setNm(``),R(),t(`success`,`Department added`)):t(`error`,x.data.error??`Error`)},"
@@ -572,6 +571,25 @@ def patch_js(js):
              "w.jsx(`option`,{value:`hide`,children:e(`fHide`)})]}),"
              "w.jsx(j,{size:`sm`,icon:`check`,disabled:!nqV(n)||!!C,loading:C===n.key,onClick:()=>ne(n,nqV(n)),className:`shrink-0`,children:`Save`}),"
              "w.jsx(j,{variant:`outline`,size:`sm`,icon:`trash`,onClick:()=>ae(n),")
+    # 28) Staff: click a face photo to see it big (click anywhere or Esc closes); label says up to 100
+    js = one(js, "function NqPw({cls,hub,value,set}){",
+             "function nqZoom(src){let o=document.createElement(`div`);o.style.cssText=`position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:24px`;"
+             "let im=document.createElement(`img`);im.src=src;im.style.cssText=`max-width:92vw;max-height:92vh;min-width:min(420px,92vw);object-fit:contain;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.6);background:#222`;o.appendChild(im);"
+             "let k=e=>{e.key===`Escape`&&c()},c=()=>{o.remove();window.removeEventListener(`keydown`,k)};o.onclick=c;window.addEventListener(`keydown`,k);document.body.appendChild(o)}"
+             "function NqPw({cls,hub,value,set}){")
+    js = one(js, "w.jsx(`img`,{src:s(`/staff/${n}`),alt:``,className:`h-14 w-14 rounded-lg object-cover ring-1 ring-line`})",
+             "w.jsx(`img`,{src:s(`/staff/${n}`),alt:``,title:`Click to see it big`,onClick:()=>nqZoom(s(`/staff/${n}`)),className:`h-14 w-14 cursor-zoom-in rounded-lg object-cover ring-1 ring-line hover:ring-2 hover:ring-accent`})")
+    js = one(js, "d.map((t,n)=>w.jsxs(`span`,{className:`relative`,children:[w.jsx(`img`,{src:t,alt:``,className:`h-16 w-16 rounded-lg object-cover ring-1 ring-line`})",
+             "d.map((t,n)=>w.jsxs(`span`,{className:`relative`,children:[w.jsx(`img`,{src:t,alt:``,title:`Click to see it big`,onClick:()=>nqZoom(t),className:`h-16 w-16 cursor-zoom-in rounded-lg object-cover ring-1 ring-line hover:ring-2 hover:ring-accent`})")
+    js = one(js, "w.jsx(`img`,{src:s(`/staff/${n.photos[0]}`),alt:n.name,className:`h-12 w-12 rounded-full object-cover ring-1 ring-line`})",
+             "w.jsx(`img`,{src:s(`/staff/${n.photos[0]}`),alt:n.name,title:`Click to see it big`,onClick:()=>nqZoom(s(`/staff/${n.photos[0]}`)),className:`h-12 w-12 cursor-zoom-in rounded-full object-cover ring-1 ring-line`})")
+    js = one(js, "sPhotos:`Face photos (1–5, clear front view)`", "sPhotos:`Face photos (up to 100, clear front view)`")
+    # 29) camera card: name and channel on one row ("Conference · Channel 7")
+    js = one(js, "w.jsxs(`div`,{className:`min-w-0 flex-1`,children:[w.jsx(`p`,{className:`truncate text-sm font-bold`,children:t.name}),w.jsx(`p`,{className:`truncate text-xs text-muted`,children:t.ai_on&&!t.ai?e(`aiStarting`):t.hint})]})",
+             "w.jsx(`div`,{className:`min-w-0 flex-1`,children:w.jsxs(`p`,{className:`truncate text-sm font-bold`,title:[t.name,t.hint].filter(Boolean).join(` · `),children:[t.name,"
+             "(h=>h?w.jsx(`span`,{className:`text-xs font-normal text-muted`,children:` · ${h}`}):null)(t.ai_on&&!t.ai?e(`aiStarting`):t.hint)]})})")
+    # zoom-in cursor as an inline style (the app's stylesheet has no cursor-zoom-in class)
+    js = js.replace("title:`Click to see it big`,", "title:`Click to see it big`,style:{cursor:`zoom-in`},")
     return js
 
 
