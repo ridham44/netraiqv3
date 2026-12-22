@@ -36,5 +36,12 @@ Close NetraIQ, copy `app.patched.asar` over `<install>\resources\app.asar`, star
 - Both "All": every department ranked by visits, with known and unknown people counts.
 - Department chosen: who visited it, people coming in by hour, unknown count.
 - Person chosen: that person's visits and summary (limited to the chosen department, if any).
-- "Demo data" tick box shows made-up data. Exported demo reports for one week are in `demo-reports/`.
-- To export again: start the app with `--remote-debugging-port=9333`, then run `tools\write_reports.ps1` (uses `cdp.ps1` + `export_demo.js`). Restart the app normally afterwards.
+- "Demo data" tick box shows made-up data.
+- **Download PDF** button (update 1.0.1-w24.dept11) saves the whole report for what is chosen, asks where to save, then opens it:
+  - All departments: ranking, all people, then one page per department (hour chart, who visited, unknown count)
+  - one department: that department's full report
+  - one person: summary by department and every visit day by day (only the chosen department, if one is chosen)
+- Built in the main process (`tools/nq_pdf.js`, embedded by `patch_asar.py`): HTML from the same data as the page, printed by a hidden window.
+  Setting `NETRAIQ_PDF_DIR` before starting the app saves PDFs there without the save dialog (used for tests).
+- `demo-reports/` holds the 18 demo PDFs made by the app (all departments, 5 departments, 12 people, one week). To make them again: start the
+  app with `NETRAIQ_PDF_DIR` set and `--remote-debugging-port=9333`, run `tools\cdp.ps1 tools\pdf_all_demo.js`, then restart the app normally.
