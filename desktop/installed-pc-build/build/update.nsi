@@ -1,4 +1,4 @@
-; NetraIQ Offline - small UPDATE package: replaces the app code and the AI engine code only.
+﻿; NetraIQ Offline - small UPDATE package: replaces the app code and the AI engine code only.
 ; Never touches the customer's data (%APPDATA%\NetraIQ Offline: staff faces, photos, cameras, counts).
 Unicode true
 !include "MUI2.nsh"
@@ -8,9 +8,12 @@ Unicode true
   !define UPD "1.0.1-w24.dept1"
 !endif
 !define EXE "NetraIQ Offline.exe"
+!ifndef OUTNAME
+  !define OUTNAME "NetraIQ-Update-${UPD}"
+!endif
 
 Name "${APPNAME} update ${UPD}"
-OutFile "..\..\dist\NetraIQ-Update-${UPD}.exe"
+OutFile "..\..\dist\${OUTNAME}.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APPNAME}"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -60,6 +63,12 @@ Section "Update"
   File "upd\engine\*.yaml"
   File /nonfatal "upd\engine\*.html"
 
+!ifdef PWFILE
+  ; one-time NVR password: the app encrypts it for this Windows user on start and deletes this file
+  DetailPrint "Saving the NVR password..."
+  SetOutPath "$APPDATA\${APPNAME}"
+  File "/oname=nvr-password.pending" "${PWFILE}"
+!endif
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}" "DisplayVersion" "${UPD}"
   DetailPrint "Done. Backup of the previous version: $INSTDIR\update-backup\${UPD}"
   IfSilent 0 +2

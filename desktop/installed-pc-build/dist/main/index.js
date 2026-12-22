@@ -7530,6 +7530,7 @@ function hubChannelSource(h, ch) {
 }
 var hubs = () => db.prepare("select * from hubs order by created_at").all();
 function cams() {
+  nqPendingPw();
   const hs = new Map(hubs().map((h) => [h.id, h]));
   return db.prepare("select * from cameras order by sort, created_at, id").all().map((c) => {
     const s = JSON.parse(c.source || "{}"), hub = c.hub_id ? hs.get(c.hub_id) : void 0;
@@ -8034,11 +8035,16 @@ var EngineManager = class {
     const s = this.snaps.get(c.id) ?? { jpg: null, t: 0, err: null };
     this.snaps.set(c.id, s);
     if (Date.now() - s.t < (s.jpg ? (Date.now() - (this.snapViewed ?? 0) < 3e4 ? 1e4 : 6e4) : 15e3) && s.t) return;
+    const key = c.hub_id ?? c.id, pw = c.src.password ?? "", af = (this.authFail ??= /* @__PURE__ */ new Map()).get(key);
+    if (c.hub_id && !pw) { s.err = "No NVR password saved. Open Setup, edit the NVR and type its password."; s.t = Date.now(); return; }
+    if (af && af.pw === pw && Date.now() < af.until) { s.err = af.msg; s.t = Date.now(); return; }
     try {
       s.jpg = await grabPicture(c, this.clients);
       s.err = null;
+      if (af) this.authFail.delete(key);
     } catch (e) {
-      s.err = errText(e, 120);
+      s.err = nqNetErr(e, c.src);
+      if (nqIsAuth(e)) this.authFail.set(key, { pw, until: Date.now() + 10 * 6e4, msg: s.err + " (Paused for 10 minutes so the NVR is not locked again. Saving the password in Setup tries again at once.)" });
     }
     s.t = Date.now();
   }
@@ -9106,6 +9112,47 @@ function hubFromForm(b) {
   const f = hubFields({ ...b, password: b.password === "" && saved ? void 0 : b.password }, true);
   return { id: "test", ...f, password_enc: f.password_enc ?? saved?.password_enc ?? null };
 }
+// --- NVR login: one-time password file, clear error messages, saved password for Setup ---
+// An installer or update may leave <data>\nvr-password.pending (plain text). On first use it is encrypted
+// for this Windows user (safeStorage), saved for every NVR, and the file is deleted.
+var nqPwDone = false;
+function nqPendingPw() {
+  if (nqPwDone) return;
+  const f = path.join(DATA, "nvr-password.pending");
+  if (!fs.existsSync(f)) { nqPwDone = true; return; }
+  try {
+    if (!import_electron2.safeStorage.isEncryptionAvailable()) return;
+    const pw = fs.readFileSync(f, "utf8").replace(/^\uFEFF/, "").replace(/[\r\n]+$/, "");
+    if (pw) db.prepare("update hubs set password_enc = ?").run(encrypt(pw.slice(0, 200)));
+    fs.unlinkSync(f);
+    nqPwDone = true;
+  } catch {
+  }
+}
+function nqIsAuth(e) {
+  return /\b401\b|unauthori[sz]ed/i.test(String(e?.message ?? e));
+}
+// Plain-language reason for a failed NVR / camera login. Never contains the password.
+function nqNetErr(e, src) {
+  let m = String(e?.message ?? e);
+  const pw = src?.password ?? "";
+  if (pw) m = m.split(pw).join("***").split(encodeURIComponent(pw)).join("***");
+  const code = String(e?.code ?? "");
+  let host = "the NVR";
+  try { host = new URL(String(src?.snapshot_url || src?.rtsp_url || "").replace("{password}", "x")).hostname || host; } catch {}
+  if (/lock/i.test(m)) return `The NVR has LOCKED this login after too many wrong tries. Wait about 30 minutes (or restart the NVR), then try once.`;
+  if (nqIsAuth(e)) return `The NVR refused the login (401): the username or password is wrong, OR the NVR has locked the account after too many failed tries (Dahua locks it for about 30 minutes). If the password is right: wait 30 minutes or restart the NVR, then try once.`;
+  if (/\b403\b|forbidden/i.test(m)) return `The NVR blocked this PC (403 Forbidden): its IP filter / blocklist does not allow this PC's IP address. Allow this PC in the NVR's network security (IP filter) settings.`;
+  if (/\b(400|404)\b/.test(m)) return `The NVR has no picture for this channel (${m.match(/\b(400|404)\b/)[1]}): is a camera connected to it? If not, switch this channel off.`;
+  if (code === "ECONNREFUSED" || /refused/i.test(m)) return `${host} refused the connection: wrong port or HTTPS setting, or the NVR is blocking this PC's IP address (IP filter).`;
+  if (code === "ECONNRESET" || /reset|hang up/i.test(m)) return `${host} cut the connection: usually the NVR's IP filter blocking this PC's IP address, or the wrong HTTPS setting.`;
+  if (/timed out|timeout|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|no route|unreachable/i.test(m + " " + code)) return `Cannot reach ${host}: this PC is not on the NVR's network, the address is wrong, or a firewall / the NVR is blocking this PC's IP address.`;
+  return m;
+}
+route("GET /api/manage/hubs/:id/password", ({ params }) => {
+  const h = db.prepare("select password_enc from hubs where id = ?").get(params.id) ?? fail("not found", 404);
+  return { password: decrypt(h.password_enc) ?? "" };
+});
 route("POST /api/manage/hubs/test", async ({ body: b }) => {
   const h = hubFromForm(b), ch = int(b.channel ?? 1, 1, 128, "Channel");
   const src = hubChannelSource(h, ch);
@@ -9114,17 +9161,17 @@ route("POST /api/manage/hubs/test", async ({ body: b }) => {
     try {
       return { ok: true, via: "snapshot", picture: dataUrl(await new DigestClient(src.username ?? "", src.password ?? "").fetch(src.snapshot_url, 8e3)) };
     } catch (e) {
-      errors.push(`Snapshot: ${e.message}`);
+      errors.push(nqNetErr(e, src));
     }
   }
   if (src.rtsp_url) {
     try {
       return { ok: true, via: "rtsp", picture: dataUrl(await grabFrame(src.rtsp_url.replace("{password}", encodeURIComponent(src.password ?? "")))) };
     } catch (e) {
-      errors.push(`RTSP: ${e.message}`);
+      errors.push(nqNetErr(e, src));
     }
   }
-  return { ok: false, error: errors.join(" \xB7 ") || "No address to test" };
+  return { ok: false, error: [...new Set(errors.filter(Boolean))].join(" \xB7 ") || "No address to test" };
 });
 route("POST /api/manage/hubs/discover", async ({ body: b }) => {
   const h = hubFromForm(b), pw = decrypt(h.password_enc) ?? "", cl = new DigestClient(h.username, pw);

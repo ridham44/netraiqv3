@@ -1,6 +1,6 @@
-; NetraIQ Work24 - installer with the app AND the Work24 data
+﻿; NetraIQ Work24 - installer with the app AND the Work24 data
 ; (staff and their trained face photos, face galleries, cameras, NVR, departments, people seen, counts)
-; The NVR password is not included: it is encrypted for one Windows user only. Type it once in Setup.
+; The NVR password is included as a one-time file; the app encrypts it for the Windows user on first start and deletes the file.
 Unicode true
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
@@ -37,8 +37,8 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 !define MUI_UNICON "netraiq.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install ${TITLE}"
-!define MUI_WELCOMEPAGE_TEXT "This installs NetraIQ Offline with the Work24 data already set up:$\r$\n$\r$\n  - staff and their trained face photos$\r$\n  - cameras, NVR and departments$\r$\n  - people seen and counts so far$\r$\n$\r$\nAfter installing, open Setup and type the NVR password once (it is not stored in this installer).$\r$\n$\r$\nClick Next to continue."
-!define MUI_FINISHPAGE_TEXT "${TITLE} is installed.$\r$\n$\r$\nOpen Setup in the app and type the NVR password once, so the cameras can connect."
+!define MUI_WELCOMEPAGE_TEXT "This installs NetraIQ Offline with the Work24 data already set up:$\r$\n$\r$\n  - staff and their trained face photos$\r$\n  - cameras, NVR and departments$\r$\n  - people seen and counts so far$\r$\n$\r$\nThe NVR password is included, so the cameras connect straight away.$\r$\n$\r$\nClick Next to continue."
+!define MUI_FINISHPAGE_TEXT "${TITLE} is installed.$\r$\n$\r$\nStart it: the cameras connect by themselves. If a camera shows a login or network error, it says what to do."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APPNAME}"
 
