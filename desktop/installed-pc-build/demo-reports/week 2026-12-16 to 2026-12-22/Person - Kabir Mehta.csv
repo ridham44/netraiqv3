@@ -1,0 +1,28 @@
+﻿Person report - Kabir Mehta
+Period,2026-12-16 to 2026-12-22
+Note,DEMO - made-up data for demonstration
+
+Summary
+Department,Visits,Total time (min),First in,Last out
+HR,9,783,2026-12-16 09:55,2026-12-21 13:43
+Developer,3,123,2026-12-17 11:30,2026-12-19 15:19
+Testing,2,140,2026-12-16 14:10,2026-12-21 13:00
+Sales,1,47,2026-12-16 15:20,2026-12-16 16:07
+
+Visits
+Date,Department,In,Out,Minutes,How it ended
+2026-12-16,HR,09:55,13:43,228,left
+2026-12-16,Testing,14:10,15:20,70,auto-exit: seen entering Sales
+2026-12-16,Sales,15:20,16:07,47,left
+2026-12-17,HR,09:12,11:21,129,left
+2026-12-17,Developer,11:30,11:30,0,still inside at day end
+2026-12-18,HR,09:15,09:15,0,exit not seen
+2026-12-18,HR,13:09,13:48,39,left
+2026-12-18,Developer,14:29,15:42,72,left
+2026-12-19,HR,09:46,12:56,191,left
+2026-12-19,HR,13:29,13:58,29,left
+2026-12-19,Developer,14:29,15:19,51,left
+2026-12-21,HR,09:48,11:29,102,left
+2026-12-21,Testing,11:50,13:00,70,left
+2026-12-21,HR,13:43,13:43,0,still inside at day end
+2026-12-22,HR,09:11,,65,inside now

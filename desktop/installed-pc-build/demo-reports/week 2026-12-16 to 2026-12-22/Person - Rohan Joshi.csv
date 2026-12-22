@@ -1,0 +1,24 @@
+﻿Person report - Rohan Joshi
+Period,2026-12-16 to 2026-12-22
+Note,DEMO - made-up data for demonstration
+
+Summary
+Department,Visits,Total time (min),First in,Last out
+Testing,5,628,2026-12-17 09:43,2026-12-21 12:30
+HR,2,97,2026-12-19 12:57,2026-12-19 15:09
+Sales,1,36,2026-12-17 12:09,2026-12-17 12:45
+Accounts,1,40,2026-12-18 11:24,2026-12-18 12:04
+Developer,1,79,2026-12-21 12:58,2026-12-21 14:17
+
+Visits
+Date,Department,In,Out,Minutes,How it ended
+2026-12-17,Testing,09:43,11:31,107,left
+2026-12-17,Sales,12:09,12:45,36,left
+2026-12-18,Testing,09:12,10:56,104,left
+2026-12-18,Accounts,11:24,12:04,40,left
+2026-12-19,Testing,09:44,12:50,185,left
+2026-12-19,HR,12:57,13:46,48,left
+2026-12-19,HR,14:20,15:09,49,left
+2026-12-21,Testing,09:39,12:30,171,left
+2026-12-21,Developer,12:58,14:17,79,left
+2026-12-22,Testing,09:15,,61,inside now

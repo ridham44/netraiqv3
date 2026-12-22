@@ -30,3 +30,11 @@ Close NetraIQ, copy `app.patched.asar` over `<install>\resources\app.asar`, star
 - `measure_load.ps1`, `watch_pass.ps1`: CPU load, idle vs people in view.
 - `set_main_stream.py <db> on|off`: Entry camera AI on the main (1080p) or sub (704×576) stream. App must be closed.
 - `reset_people.py <data folder>`: clears all people data and keeps staff faces, with a backup first. App must be closed.
+
+## Department report (update 1.0.1-w24.dept10)
+- Two dropdowns: **Department** (default "All departments") and **Person** (default "All people").
+- Both "All": every department ranked by visits, with known and unknown people counts.
+- Department chosen: who visited it, people coming in by hour, unknown count.
+- Person chosen: that person's visits and summary (limited to the chosen department, if any).
+- "Demo data" tick box shows made-up data. Exported demo reports for one week are in `demo-reports/`.
+- To export again: start the app with `--remote-debugging-port=9333`, then run `tools\write_reports.ps1` (uses `cdp.ps1` + `export_demo.js`). Restart the app normally afterwards.

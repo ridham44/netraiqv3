@@ -1,0 +1,26 @@
+﻿Person report - Diya Patel
+Period,2026-12-16 to 2026-12-22
+Note,DEMO - made-up data for demonstration
+
+Summary
+Department,Visits,Total time (min),First in,Last out
+Developer,6,645,2026-12-16 09:28,2026-12-21 13:40
+HR,3,166,2026-12-16 12:13,2026-12-17 13:47
+Sales,1,59,2026-12-16 13:25,2026-12-16 14:24
+Testing,1,18,2026-12-17 12:02,2026-12-17 12:20
+Accounts,1,17,2026-12-19 12:57,2026-12-19 13:14
+
+Visits
+Date,Department,In,Out,Minutes,How it ended
+2026-12-16,Developer,09:28,11:41,133,left
+2026-12-16,HR,12:13,13:25,73,auto-exit: seen entering Sales
+2026-12-16,Sales,13:25,14:24,59,left
+2026-12-16,HR,14:54,15:23,28,left
+2026-12-17,Developer,09:43,11:41,118,left
+2026-12-17,Testing,12:02,12:20,18,left
+2026-12-17,HR,12:42,13:47,65,left
+2026-12-19,Developer,09:48,12:30,162,left
+2026-12-19,Accounts,12:57,13:14,17,left
+2026-12-21,Developer,09:59,12:17,138,left
+2026-12-21,Developer,12:34,13:40,66,left
+2026-12-22,Developer,09:49,,28,inside now

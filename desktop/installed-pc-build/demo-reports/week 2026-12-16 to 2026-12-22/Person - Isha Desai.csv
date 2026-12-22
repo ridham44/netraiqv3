@@ -1,0 +1,33 @@
+﻿Person report - Isha Desai
+Period,2026-12-16 to 2026-12-22
+Note,DEMO - made-up data for demonstration
+
+Summary
+Department,Visits,Total time (min),First in,Last out
+Sales,10,1135,2026-12-16 09:46,2026-12-21 15:57
+Accounts,4,188,2026-12-16 13:58,2026-12-21 15:23
+HR,3,178,2026-12-17 12:46,2026-12-19 15:07
+Developer,1,0,2026-12-17 14:40,2026-12-17 14:40
+Testing,1,60,2026-12-18 14:49,2026-12-18 15:49
+
+Visits
+Date,Department,In,Out,Minutes,How it ended
+2026-12-16,Sales,09:46,13:39,233,left
+2026-12-16,Accounts,13:58,14:09,11,left
+2026-12-16,Sales,14:28,15:18,51,left
+2026-12-16,Accounts,15:42,16:23,41,left
+2026-12-17,Sales,09:56,12:22,145,left
+2026-12-17,HR,12:46,13:42,56,auto-exit: seen entering Sales
+2026-12-17,Sales,13:42,14:02,20,left
+2026-12-17,Developer,14:40,14:40,0,still inside at day end
+2026-12-18,Sales,09:21,12:44,203,left
+2026-12-18,HR,12:58,14:17,78,left
+2026-12-18,Testing,14:49,15:49,60,left
+2026-12-19,Sales,09:48,11:38,110,left
+2026-12-19,Accounts,11:44,13:01,77,left
+2026-12-19,Sales,13:14,13:49,35,left
+2026-12-19,HR,14:24,15:07,44,left
+2026-12-21,Sales,09:47,14:24,277,auto-exit: seen entering Accounts
+2026-12-21,Accounts,14:24,15:23,59,left
+2026-12-21,Sales,15:57,15:57,0,still inside at day end
+2026-12-22,Sales,09:16,,61,inside now

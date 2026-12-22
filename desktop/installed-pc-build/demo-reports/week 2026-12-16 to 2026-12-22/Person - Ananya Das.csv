@@ -1,0 +1,31 @@
+﻿Person report - Ananya Das
+Period,2026-12-16 to 2026-12-22
+Note,DEMO - made-up data for demonstration
+
+Summary
+Department,Visits,Total time (min),First in,Last out
+Developer,8,1048,2026-12-16 09:47,2026-12-21 11:33
+Sales,5,150,2026-12-16 14:44,2026-12-21 14:21
+Accounts,2,38,2026-12-19 13:11,2026-12-19 13:57
+Testing,1,42,2026-12-16 15:39,2026-12-16 16:21
+HR,1,72,2026-12-21 11:53,2026-12-21 13:04
+
+Visits
+Date,Department,In,Out,Minutes,How it ended
+2026-12-16,Developer,09:47,13:18,211,left
+2026-12-16,Developer,13:58,14:08,9,left
+2026-12-16,Sales,14:44,14:58,14,left
+2026-12-16,Testing,15:39,16:21,42,left
+2026-12-17,Developer,09:50,12:27,156,left
+2026-12-17,Sales,12:42,12:52,10,left
+2026-12-18,Developer,09:20,13:07,227,left
+2026-12-18,Sales,13:36,14:08,31,left
+2026-12-18,Sales,14:14,14:46,32,left
+2026-12-19,Developer,09:11,12:29,197,left
+2026-12-19,Accounts,13:11,13:26,15,left
+2026-12-19,Accounts,13:34,13:57,23,left
+2026-12-19,Developer,14:21,15:28,67,left
+2026-12-21,Developer,09:38,11:33,115,left
+2026-12-21,HR,11:53,13:04,72,left
+2026-12-21,Sales,13:18,14:21,63,left
+2026-12-22,Developer,09:10,,66,inside now
