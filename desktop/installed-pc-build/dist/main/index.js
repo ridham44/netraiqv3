@@ -8309,7 +8309,7 @@ route("GET /api/live", async () => {
   }
   return { cameras: out, starting: cams().filter((c) => c.ai_on && c.enabled && !engines.running(c.id)).map((c) => c.name) };
 });
-var MAX_PHOTOS = 40;
+var MAX_PHOTOS = 100;
 function staffList() {
   const ph = db.prepare("select staff_id, file, camera_face from staff_photos order by id").all();
   return db.prepare("select * from staff order by name collate nocase").all().map((s) => ({

@@ -555,6 +555,13 @@ def patch_js(js):
              "function nn({cams:e,current:t,onPick:n,tx:i}){")
     js = one(js, "hint:o.id?e(`suPasswordKeep`):void 0,children:w.jsx(`input`,{className:x,type:`password`,value:o.form.password,onChange:e=>b(`password`,e.target.value),autoComplete:`new-password`})})",
              "hint:o.id?`Leave empty to keep the saved password. Show reveals it.`:void 0,children:w.jsx(NqPw,{cls:x,hub:o.id,value:o.form.password,set:v=>b(`password`,v)})})")
+    # 26) up to 100 training photos per person: add up to 100 at once (was 5), limits and messages say 100 (was 40)
+    js = one(js, "d.length+r.length>5?n(`info`,e(`sTooMany`))", "d.length+r.length>100?n(`info`,e(`sTooMany`))")
+    js = one(js, "S(a.slice(0,40))", "S(a.slice(0,100))")
+    for old, new in (("sTooMany:`Choose at most 5 photos`", "sTooMany:`Choose at most 100 photos`"),
+                     ("at most 40 per person`", "at most 100 per person`")):
+        assert js.count(old) >= 1, old
+        js = js.replace(old, new)
     return js
 
 
@@ -890,6 +897,8 @@ def patch_main(js):
              '    } catch (e) {\n      s.err = nqNetErr(e, c.src);\n'
              '      if (nqIsAuth(e)) this.authFail.set(key, { pw, until: Date.now() + 10 * 6e4, msg: s.err + " (Paused for 10 minutes so the NVR is not locked again. Saving the password in Setup tries again at once.)" });\n'
              '    }\n    s.t = Date.now();')
+    # 26) up to 100 training photos per person (was 40)
+    js = one(js, "var MAX_PHOTOS = 40;", "var MAX_PHOTOS = 100;")
     return js
 
 
