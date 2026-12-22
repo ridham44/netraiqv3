@@ -4,25 +4,28 @@ Unicode true
 
 !define APPNAME "NetraIQ Offline"
 !define VERSION "1.0.1"
+!ifndef DISPVER
+  !define DISPVER "${VERSION}"
+!endif
 !define PUBLISHER "Hyphen Labs"
 !define EXE "NetraIQ Offline.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
 Name "${APPNAME}"
-OutFile "..\dist\NetraIQ-Offline-Setup-${VERSION}-client.exe"
+OutFile "..\dist\NetraIQ-Offline-Setup-${DISPVER}-client.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APPNAME}"
 RequestExecutionLevel user
 SetCompressor lzma
 SetCompressorDictSize 64
 ManifestDPIAware true
-BrandingText "${APPNAME} ${VERSION}"
+BrandingText "${APPNAME} ${DISPVER}"
 
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "FileDescription" "${APPNAME} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${DISPVER}"
 VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 
 !define MUI_ICON "netraiq.ico"
@@ -49,7 +52,7 @@ Section "Install"
   CreateShortcut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\${EXE}"
   CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APPNAME}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${DISPVER}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
