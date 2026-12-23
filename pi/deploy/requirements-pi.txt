@@ -1,0 +1,4 @@
+# Python packages for the WorkPass AI engine on a 64-bit Raspberry Pi.
+# OpenCV, NumPy, PyYAML, Flask, requests and psutil come from apt (install.sh); the venv sees them.
+ultralytics>=8.3        # person detection and pose (pulls PyTorch for aarch64)
+lap>=0.5                # tracker

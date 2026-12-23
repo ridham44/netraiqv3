@@ -1,0 +1,5 @@
+# the Pi needs Unix line endings in its scripts and service file
+*.sh text eol=lf
+*.service text eol=lf
+*.py text eol=lf
+*.js text eol=lf

@@ -1,0 +1,23 @@
+[Unit]
+Description=NetraIQ WorkPass backend (cameras, AI, reports)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=workpass
+Group=workpass
+WorkingDirectory=/opt/workpass
+EnvironmentFile=/etc/workpass.env
+Environment=WORKPASS_APP=/opt/workpass/app
+Environment=WORKPASS_DATA=/var/lib/workpass
+Environment=WORKPASS_PORT=8080
+Environment=NETRAIQ_PYTHON=/opt/workpass/venv/bin/python
+ExecStart=/usr/bin/node /opt/workpass/server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+# keep the Pi responsive: the AI engines run at normal priority, the backend a little lower
+Nice=2
+
+[Install]
+WantedBy=multi-user.target
