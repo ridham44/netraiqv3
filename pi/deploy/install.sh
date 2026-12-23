@@ -10,7 +10,22 @@ DATA=/var/lib/workpass
 SVC_USER=workpass
 IMPORT="${1:-}"
 
-echo "== 1/6 system packages"
+echo "== this Pi"
+echo "   model : $(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo unknown)"
+echo "   system: $(. /etc/os-release; echo "$PRETTY_NAME") $(uname -m), $(awk '/MemTotal/ {printf "%.1f GB RAM", $2/1048576}' /proc/meminfo)"
+echo "   name  : $(hostname)   addresses: $(hostname -I)"
+
+echo "== 0/6 switch off the older NetraIQ cloud edition (disabled, not deleted)"
+OLD=$(systemctl list-units --all --plain --no-legend 'cabin-slot*' 'netraiq*' 'nvr*' 2>/dev/null | awk '{print $1}' | grep -v '^workpass' || true)
+if [ -n "$OLD" ]; then
+  echo "$OLD" | sed 's/^/   stopping /'
+  systemctl disable --now $OLD >/dev/null 2>&1 || true
+  echo "   (turn them back on with: sudo systemctl enable --now <name>)"
+else
+  echo "   none found"
+fi
+
+echo "== 1/6 system packages (needs internet)"
 [ "$(uname -m)" = aarch64 ] || echo "   note: $(uname -m); WorkPass Pi is built for 64-bit Raspberry Pi OS (aarch64)"
 apt-get update -qq
 apt-get install -y -qq nodejs python3-venv python3-pip python3-opencv python3-numpy python3-yaml python3-flask \
@@ -37,8 +52,11 @@ if [ -n "$IMPORT" ]; then
   if [ -f "$DATA/netraiq.db" ]; then
     BK="$DATA.backup-$(date +%Y%m%d-%H%M%S)"; mv "$DATA" "$BK"; mkdir -p "$DATA"; echo "   old data moved to $BK"
   fi
-  cp -r "$IMPORT/." "$DATA/"
-  echo "   imported $IMPORT"
+  case "$IMPORT" in
+    *.tar.gz|*.tgz) tar -xzf "$IMPORT" -C "$DATA" ;;     # workpass-data.tar.gz made on the Windows PC
+    *) cp -r "$IMPORT/." "$DATA/" ;;
+  esac
+  echo "   imported $IMPORT ($(du -sh "$DATA" | cut -f1))"
 fi
 chown -R "$SVC_USER:$SVC_USER" "$DATA"
 chmod 700 "$DATA"
@@ -58,4 +76,8 @@ echo
 echo "WorkPass backend is installed."
 echo "  status : systemctl status workpass      logs: journalctl -u workpass -f"
 echo "  check  : curl http://localhost:8080/health"
-echo "  on the PC run:  python serve.py --backend http://$(hostname).local:8080 --token $(cut -d= -f2 /etc/workpass.env)"
+echo "  health : $(curl -s http://localhost:8080/health || echo 'not answering yet, wait a minute')"
+echo
+echo "  On the Windows PC, start the screens with:"
+echo "    --backend http://$(hostname -I | awk '{print $1}'):8080   (or http://$(hostname).local:8080)"
+echo "    --token   $(cut -d= -f2 /etc/workpass.env)"

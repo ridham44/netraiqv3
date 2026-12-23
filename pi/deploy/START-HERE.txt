@@ -1,0 +1,41 @@
+NetraIQ WorkPass on the Raspberry Pi  (backend on the Pi, screens on the Windows PC)
+===================================================================================
+
+This pen drive is the Pi's own system disk (Raspberry Pi OS 64-bit, Pi name: work24rspi, user: work24).
+The folder "workpass" on it holds:
+  workpass-pi.tar.gz     WorkPass for the Pi (engine, AI models, installer)       ~151 MB
+  workpass-data.tar.gz   Work24 data: staff, face photos, cameras, departments    ~47 MB
+                         + the NVR password (one time; delete this file after installing)
+
+1. CONNECT
+   - Plug this pen drive into the Pi (it starts from it).
+   - Connect a NETWORK CABLE from the Pi to the same router/switch as the NVR (192.168.0.x network).
+     Wi-Fi "Raidlayer" is a different network (192.168.1.x) and cannot reach the NVR well.
+   - Power on and wait about 2 minutes.
+
+2. LOG IN TO THE PI (either way)
+   a) keyboard + screen on the Pi: log in as  work24
+   b) from a PC on the same network:   ssh work24@work24rspi.local     (or  ssh work24@192.168.0.3)
+      using the work24 password.
+
+3. INSTALL (copy and paste; the Pi needs internet, first time 10-20 minutes)
+
+   mkdir -p ~/workpass && tar -xzf /boot/firmware/workpass/workpass-pi.tar.gz -C ~/workpass
+   cd ~/workpass && sudo bash deploy/install.sh /boot/firmware/workpass/workpass-data.tar.gz
+
+   It shows the Pi model, switches off the older NetraIQ cloud edition (disabled, not deleted),
+   installs WorkPass as a service that starts at every power-on, and at the end prints:
+       --backend http://<Pi address>:8080
+       --token   <secret>
+   Write down / photograph those two lines.
+
+   (If the Pi was started from an SD card and this drive is only plugged in as extra storage,
+    the files are under /media/work24/bootfs/workpass/ instead of /boot/firmware/workpass/.)
+
+4. AFTER INSTALLING
+   sudo rm /boot/firmware/workpass/workpass-data.tar.gz      # removes the copy with the NVR password
+   systemctl status workpass                                  # should say: active (running)
+   journalctl -u workpass -f                                  # live log (Ctrl+C to leave)
+
+5. SCREENS ON THE WINDOWS PC
+   Send the two lines from step 3 to the PC; the screens open at  http://localhost:5180
