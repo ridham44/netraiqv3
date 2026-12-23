@@ -970,6 +970,21 @@ def patch_main(js):
              "}\n")
     js = one(js, "            score: r.score ?? null\n          });\n        } catch {\n",
              "            score: r.score ?? null\n          });\n          if (photos.length) nqAutoLearn(r, photos);\n        } catch {\n")
+    # 35) camera pictures: when the NVR refuses the web snapshot login (401/403) but the camera has a video stream,
+    #     take the picture from the video stream instead, and send no web logins for that NVR for 30 minutes
+    #     (Dahua can lock the web login for one PC while video still works; retrying keeps it locked)
+    js = one(js,
+             "    return cl.fetch(s.snapshot_url.replace(\"{password}\", encodeURIComponent(s.password ?? \"\")), 12e3);\n  }\n  if (s.rtsp_url) return grabFrame(",
+             "    const offKey = `webOff:${c.hub_id ?? c.id}`, off = clients?.get(offKey);\n"
+             "    if (!(s.rtsp_url && off && Date.now() < off)) {\n"
+             "      try {\n"
+             "        return await cl.fetch(s.snapshot_url.replace(\"{password}\", encodeURIComponent(s.password ?? \"\")), 12e3);\n"
+             "      } catch (e) {\n"
+             "        if (!s.rtsp_url || !/\\b(401|403)\\b|unauthori[sz]ed|forbidden/i.test(String(e?.message ?? e))) throw e;\n"
+             "        clients?.set(offKey, Date.now() + 30 * 6e4);\n"
+             "      }\n"
+             "    }\n"
+             "  }\n  if (s.rtsp_url) return grabFrame(")
     return js
 
 

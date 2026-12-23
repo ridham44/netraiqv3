@@ -8064,7 +8064,15 @@ async function grabPicture(c, clients) {
       cl = new DigestClient(s.username ?? "", s.password ?? "");
       clients?.set(c.id, cl);
     }
-    return cl.fetch(s.snapshot_url.replace("{password}", encodeURIComponent(s.password ?? "")), 12e3);
+    const offKey = `webOff:${c.hub_id ?? c.id}`, off = clients?.get(offKey);
+    if (!(s.rtsp_url && off && Date.now() < off)) {
+      try {
+        return await cl.fetch(s.snapshot_url.replace("{password}", encodeURIComponent(s.password ?? "")), 12e3);
+      } catch (e) {
+        if (!s.rtsp_url || !/\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(String(e?.message ?? e))) throw e;
+        clients?.set(offKey, Date.now() + 30 * 6e4);
+      }
+    }
   }
   if (s.rtsp_url) return grabFrame(s.rtsp_url.replace("{password}", encodeURIComponent(s.password ?? "")));
   if (s.webcam !== null) return grabFrame(String(s.webcam));
