@@ -555,10 +555,8 @@ def patch_js(js):
     js = one(js, "hint:o.id?e(`suPasswordKeep`):void 0,children:w.jsx(`input`,{className:x,type:`password`,value:o.form.password,onChange:e=>b(`password`,e.target.value),autoComplete:`new-password`})})",
              "hint:o.id?`Leave empty to keep the saved password. Show reveals it.`:void 0,children:w.jsx(NqPw,{cls:x,hub:o.id,value:o.form.password,set:v=>b(`password`,v)})})")
     # 26) up to 100 training photos per person: add up to 100 at once (was 5), limits and messages say 100 (was 40)
-    js = one(js, "d.length+r.length>5?n(`info`,e(`sTooMany`))", "d.length+r.length>100?n(`info`,e(`sTooMany`))")
     js = one(js, "S(a.slice(0,40))", "S(a.slice(0,100))")
-    for old, new in (("sTooMany:`Choose at most 5 photos`", "sTooMany:`Choose at most 100 photos`"),
-                     ("at most 40 per person`", "at most 100 per person`")):
+    for old, new in (("at most 40 per person`", "at most 100 per person`"),):
         assert js.count(old) >= 1, old
         js = js.replace(old, new)
     # 27) faces page: "This is..." starts on the suggested person (Looks like X); choosing only selects; Save saves
@@ -583,7 +581,7 @@ def patch_js(js):
              "d.map((t,n)=>w.jsxs(`span`,{className:`relative`,children:[w.jsx(`img`,{src:t,alt:``,title:`Click to see it big`,onClick:()=>nqZoom(t),className:`h-16 w-16 cursor-zoom-in rounded-lg object-cover ring-1 ring-line hover:ring-2 hover:ring-accent`})")
     js = one(js, "w.jsx(`img`,{src:s(`/staff/${n.photos[0]}`),alt:n.name,className:`h-12 w-12 rounded-full object-cover ring-1 ring-line`})",
              "w.jsx(`img`,{src:s(`/staff/${n.photos[0]}`),alt:n.name,title:`Click to see it big`,onClick:()=>nqZoom(s(`/staff/${n.photos[0]}`)),className:`h-12 w-12 cursor-zoom-in rounded-full object-cover ring-1 ring-line`})")
-    js = one(js, "sPhotos:`Face photos (1–5, clear front view)`", "sPhotos:`Face photos (up to 100, clear front view)`")
+    js = one(js, "sPhotos:`Face photos (1–5, clear front view)`", "sPhotos:`Face photos (1–5, clear front view). Up to 100 in total: add more from the camera faces below.`")
     # 29) camera card: name and channel on one row ("Conference · Channel 7")
     js = one(js, "w.jsxs(`div`,{className:`min-w-0 flex-1`,children:[w.jsx(`p`,{className:`truncate text-sm font-bold`,children:t.name}),w.jsx(`p`,{className:`truncate text-xs text-muted`,children:t.ai_on&&!t.ai?e(`aiStarting`):t.hint})]})",
              "w.jsx(`div`,{className:`min-w-0 flex-1`,children:w.jsxs(`p`,{className:`truncate text-sm font-bold`,title:[t.name,t.hint].filter(Boolean).join(` · `),children:[t.name,"
