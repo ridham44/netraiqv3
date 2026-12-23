@@ -273,6 +273,7 @@ class Alerts:
         pno = getattr(p, "person_no", None) or p.id
         if len(st["vecs"]) >= self.name_votes and best >= self.match and best - second >= self.name_margin:
             st["name"] = who
+            st["margin"] = round(best - second, 2)     # how far ahead of the next person (for self-learning)
             p.staff_name = who
             self.log.info("FACE  person %s -> %s (%.2f, next %.2f, %d faces)", pno, who, best, second, len(st["vecs"]))
             self._save_face(p, st, now)
@@ -325,7 +326,7 @@ class Alerts:
             rec = {"id": fid, "camera": self.cam, "person_no": getattr(p, "person_no", None), "ts": now,
                    "at": datetime.now().astimezone().isoformat(timespec="seconds"), "image": names[0], "photos": names,
                    "vec": [round(float(x), 4) for x in tpl], "model": self.faces.kind,
-                   "name": st["name"], "score": st["score"], "faces": len(st["vecs"]), **info}
+                   "name": st["name"], "score": st["score"], "margin": st.get("margin"), "faces": len(st["vecs"]), **info}
             tmp = self.face_dir / f"{fid}.json.tmp"
             tmp.write_text(json.dumps(rec), encoding="utf-8")
             tmp.replace(self.face_dir / f"{fid}.json")

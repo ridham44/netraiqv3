@@ -7949,6 +7949,7 @@ var EngineManager = class {
             name: r.name ?? null,
             score: r.score ?? null
           });
+          if (photos.length) nqAutoLearn(r, photos);
         } catch {
         }
       }
@@ -8310,6 +8311,24 @@ route("GET /api/live", async () => {
   return { cameras: out, starting: cams().filter((c) => c.ai_on && c.enabled && !engines.running(c.id)).map((c) => c.name) };
 });
 var MAX_PHOTOS = 100;
+var NQ_LEARN = { score: 0.55, margin: 0.15, faces: 3, perDay: 2, total: 20 };
+function nqAutoLearn(r, photos) {
+  try {
+    if (!r || !r.name || !photos.length || !(Number(r.score) >= NQ_LEARN.score) || !(Number(r.margin) >= NQ_LEARN.margin) || !(Number(r.faces) >= NQ_LEARN.faces)) return;
+    db.exec("create table if not exists staff_autolearn (face_id text primary key, staff_id text not null, day text not null, photo text not null, at text not null default (datetime('now')))");
+    if (db.prepare("select 1 from staff_autolearn where face_id = ?").get(String(r.id))) return;
+    const st = db.prepare("select id from staff where name = ?").all(String(r.name));
+    if (st.length !== 1) return;
+    const sid = st[0].id, day = String(r.id).slice(0, 8);
+    const c = db.prepare("select count(*) n, coalesce(sum(day = ?), 0) today from staff_autolearn where staff_id = ?").get(day, sid);
+    if (c.n >= NQ_LEARN.total || c.today >= NQ_LEARN.perDay) return;
+    if (db.prepare("select count(*) n from staff_photos where staff_id = ?").get(sid).n >= MAX_PHOTOS) return;
+    addPhotos(sid, [], [photos[0]]);
+    db.prepare("insert into staff_autolearn (face_id, staff_id, day, photo) values (?, ?, ?, ?)").run(String(r.id), sid, day, photos[0]);
+    writeStaffIndex();
+  } catch {
+  }
+}
 function staffList() {
   const ph = db.prepare("select staff_id, file, camera_face from staff_photos order by id").all();
   return db.prepare("select * from staff order by name collate nocase").all().map((s) => ({

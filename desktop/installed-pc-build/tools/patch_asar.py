@@ -946,6 +946,30 @@ def patch_main(js):
     js = one(js, '    title: "NetraIQ Offline",', '    title: "NetraIQ WorkPass",')
     js = one(js, 'tray.setToolTip("NetraIQ Offline: cameras are being analysed");', 'tray.setToolTip("NetraIQ WorkPass: cameras are being analysed");')
     js = one(js, '{ label: "Open NetraIQ Offline", click:', '{ label: "Open NetraIQ WorkPass", click:')
+    # 34) self-learning: a person named on camera with very high confidence (score >= 0.55, 0.15 ahead of the next
+    #     person, 3+ good faces) gives one camera photo to their staff photos: at most 2 a day and 20 in all per person
+    js = one(js, "var MAX_PHOTOS = 100;\n",
+             "var MAX_PHOTOS = 100;\n"
+             "var NQ_LEARN = { score: 0.55, margin: 0.15, faces: 3, perDay: 2, total: 20 };\n"
+             "function nqAutoLearn(r, photos) {\n"
+             "  try {\n"
+             "    if (!r || !r.name || !photos.length || !(Number(r.score) >= NQ_LEARN.score) || !(Number(r.margin) >= NQ_LEARN.margin) || !(Number(r.faces) >= NQ_LEARN.faces)) return;\n"
+             "    db.exec(\"create table if not exists staff_autolearn (face_id text primary key, staff_id text not null, day text not null, photo text not null, at text not null default (datetime('now')))\");\n"
+             "    if (db.prepare(\"select 1 from staff_autolearn where face_id = ?\").get(String(r.id))) return;\n"
+             "    const st = db.prepare(\"select id from staff where name = ?\").all(String(r.name));\n"
+             "    if (st.length !== 1) return;\n"
+             "    const sid = st[0].id, day = String(r.id).slice(0, 8);\n"
+             "    const c = db.prepare(\"select count(*) n, coalesce(sum(day = ?), 0) today from staff_autolearn where staff_id = ?\").get(day, sid);\n"
+             "    if (c.n >= NQ_LEARN.total || c.today >= NQ_LEARN.perDay) return;\n"
+             "    if (db.prepare(\"select count(*) n from staff_photos where staff_id = ?\").get(sid).n >= MAX_PHOTOS) return;\n"
+             "    addPhotos(sid, [], [photos[0]]);\n"
+             "    db.prepare(\"insert into staff_autolearn (face_id, staff_id, day, photo) values (?, ?, ?, ?)\").run(String(r.id), sid, day, photos[0]);\n"
+             "    writeStaffIndex();\n"
+             "  } catch {\n"
+             "  }\n"
+             "}\n")
+    js = one(js, "            score: r.score ?? null\n          });\n        } catch {\n",
+             "            score: r.score ?? null\n          });\n          if (photos.length) nqAutoLearn(r, photos);\n        } catch {\n")
     return js
 
 
