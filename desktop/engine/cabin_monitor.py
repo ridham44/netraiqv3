@@ -32,6 +32,7 @@ for _k, _v in (("OMP_NUM_THREADS", "2"), ("MKL_NUM_THREADS", "2"), ("OPENBLAS_NU
                ("NUMEXPR_NUM_THREADS", "1"), ("OMP_WAIT_POLICY", "PASSIVE"), ("KMP_BLOCKTIME", "0")):
     os.environ.setdefault(_k, _v)
 
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")  # camera video over TCP (Wi-Fi loses UDP packets); must be set before OpenCV loads
 import cv2
 import numpy as np
 import psutil

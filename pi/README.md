@@ -43,6 +43,10 @@ Lessons from the first install (all handled by `install.sh` now):
   Node.js it finds and uses one that works (the Pi had the official Node 22 in `/opt/node`).
 - PyPI's PyTorch for aarch64 is the CUDA build (~490 MB + NVIDIA packages); use the CPU build. `requirements-pi.txt`
   pins it and is installed with `--no-deps`, without `opencv-python` (OpenCV 5 would replace the system OpenCV 4).
+- AI cameras on the Pi should use the NVR's sub-stream (subtype=1, 704x576): the 1080p main stream over Wi-Fi gave
+  0.1-0.3 pictures/s; the sub-stream over TCP gives about 1/s at rest and more when someone is in view.
+- Camera video must go over TCP (OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp, set in the service and before
+  OpenCV loads in the engine): Wi-Fi drops UDP packets ("bad cseq" in the log).
 - On weak Wi-Fi, put the wheels on the Pi's drive (`wheels/` next to the installer) so nothing big crosses the
   network.
 | Pi's own camera module (picamera2) | To test (the Pi on the old drive reported both OV5647 cameras failing) |

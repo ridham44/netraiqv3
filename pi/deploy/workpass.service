@@ -12,6 +12,7 @@ Environment=WORKPASS_APP=/opt/workpass/app
 Environment=WORKPASS_DATA=/var/lib/workpass
 Environment=WORKPASS_PORT=8080
 Environment=NETRAIQ_PYTHON=/opt/workpass/venv/bin/python
+Environment=OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp
 ExecStart=/usr/bin/node /opt/workpass/server.js
 Restart=always
 RestartSec=5
