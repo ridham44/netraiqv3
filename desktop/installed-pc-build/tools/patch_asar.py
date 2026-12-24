@@ -601,6 +601,9 @@ def patch_js(js):
              "className:`block text-[15px] font-extrabold tracking-tight`,children:`NetraIQ WorkPass`}")
     js = one(js, "w.jsx(`h1`,{className:`text-lg font-bold`,children:`NetraIQ Offline`})", "w.jsx(`h1`,{className:`text-lg font-bold`,children:`NetraIQ WorkPass`})")
     js = one(js, "lkEnter:`Enter the PIN to open NetraIQ Offline.`", "lkEnter:`Enter the PIN to open NetraIQ WorkPass.`")
+    # 36) Device health: temperature as a coloured bar like Processor and Memory (amber from 65, red from 85 C)
+    js = one(js, "a.temp_c!=null&&w.jsx(`p`,{className:`text-[11px] text-muted`,children:`Temperature ${a.temp_c} °C`})",
+             "a.temp_c!=null&&bar(`Temperature`,a.temp_c,`${a.temp_c} °C`)")
     return js
 
 
@@ -985,6 +988,19 @@ def patch_main(js):
              "      }\n"
              "    }\n"
              "  }\n  if (s.rtsp_url) return grabFrame(")
+    # 36) device temperature on Linux / Raspberry Pi: read the SoC sensor (Windows keeps asking WMI)
+    js = one(js, "function readTemp() {\n  if (Date.now() - temp.at < 6e4) return;\n",
+             "function readTemp() {\n"
+             "  if (process.platform === \"linux\") {\n"
+             "    try {\n"
+             "      const v = Number(fs.readFileSync(\"/sys/class/thermal/thermal_zone0/temp\", \"utf8\"));\n"
+             "      temp.c = v > 0 ? Math.round(v / 100) / 10 : null;\n"
+             "    } catch {\n"
+             "      temp.c = null;\n"
+             "    }\n"
+             "    return;\n"
+             "  }\n"
+             "  if (Date.now() - temp.at < 6e4) return;\n")
     return js
 
 
