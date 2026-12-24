@@ -1,4 +1,22 @@
-# Python packages for the WorkPass AI engine on a 64-bit Raspberry Pi.
-# OpenCV, NumPy, PyYAML, Flask, requests and psutil come from apt (install.sh); the venv sees them.
-ultralytics>=8.3        # person detection and pose (pulls PyTorch for aarch64)
-lap>=0.5                # tracker
+# Python packages for the WorkPass AI engine on a 64-bit Raspberry Pi (Python 3.13, Raspberry Pi OS Trixie).
+# Installed with --no-deps: OpenCV, NumPy, Pillow, SciPy, Matplotlib, PyYAML, Flask, requests and psutil come from apt
+# (install.sh). Do NOT add opencv-python: it would replace the system OpenCV 4 the face engine needs with OpenCV 5.
+# PyTorch must be the CPU build (https://download.pytorch.org/whl/cpu); the generic PyPI aarch64 build pulls CUDA.
+torch==2.16.0+cpu
+torchvision==0.29.2+cpu
+ultralytics==8.4.254
+ultralytics-thop==2.2.6
+ultralytics-platform==0.2.21
+lap==0.5.14
+fsspec==2026.9.0
+networkx==3.7
+sympy==1.14.0
+mpmath==1.3.0
+typing_extensions==4.16.0
+nvidia-ml-py==13.620.70
+httpx2==2.18.1
+httpcore2==2.18.1
+idna==3.22
+anyio==4.16.0
+h11==0.16.0
+truststore==0.10.5

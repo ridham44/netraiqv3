@@ -34,8 +34,17 @@ Nothing goes to the cloud. The PC only shows the screens; all work and data stay
 | Backend runs the WorkPass engine without a window | Done; tested on Windows (Electron's Node) on a copy of the Work24 data |
 | API over the network with token (401 without it) | Done; tested |
 | Screens on localhost: All cameras, Staff, Department report, photos | Done; tested in Edge against the headless backend |
-| Pi installer (`deploy/install.sh`), service, Python packages | Written; **not yet run on a Pi** |
-| AI engine on the Pi (speed, how many AI cameras) | To test on the Pi |
+| Pi installer (`deploy/install.sh`), service, Python packages | **Installed on the Work24 Pi 5 (24 Dec 2026)**: service active, health OK |
+| Screens on the PC with the real Pi | **Working**: 30 staff, 11 of 12 cameras with live pictures from the NVR via the Pi |
+| AI engine on the Pi (speed, how many AI cameras) | To test on the Pi (AI is off on all cameras so far) |
+
+Lessons from the first install (all handled by `install.sh` now):
+- Debian's own `nodejs` 20 crashes (segmentation fault) with the database library; the installer tests every
+  Node.js it finds and uses one that works (the Pi had the official Node 22 in `/opt/node`).
+- PyPI's PyTorch for aarch64 is the CUDA build (~490 MB + NVIDIA packages); use the CPU build. `requirements-pi.txt`
+  pins it and is installed with `--no-deps`, without `opencv-python` (OpenCV 5 would replace the system OpenCV 4).
+- On weak Wi-Fi, put the wheels on the Pi's drive (`wheels/` next to the installer) so nothing big crosses the
+  network.
 | Pi's own camera module (picamera2) | To test (the Pi on the old drive reported both OV5647 cameras failing) |
 | PDF export of reports | Not available on the Pi yet: it needs a browser engine to print, so the Download PDF button does nothing there for now |
 | Move the Work24 data from Windows to the Pi | `install.sh <data folder>`; put the NVR password in `nvr-password.pending` once |

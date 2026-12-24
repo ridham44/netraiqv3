@@ -41,11 +41,35 @@ id -u "$SVC_USER" >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /us
 usermod -aG video "$SVC_USER" || true                    # the Pi's own camera
 mkdir -p "$DEST" "$DATA"
 cp -r "$HERE/backend/." "$DEST/"
+# Pick a Node.js that can load the database library. Debian's own nodejs 20 (/usr/bin/node) crashes with it
+# (segmentation fault); the official Node 22 build works. Test each one instead of trusting the first.
+NODE=""
+for n in /usr/local/bin/node /opt/node/bin/node /usr/bin/node; do
+  [ -x "$n" ] || continue
+  if (cd "$DEST/app" && "$n" -e "const D=require('./node_modules/better-sqlite3'); new D('/tmp/wp-node-test.db').prepare('select 1').get()") >/dev/null 2>&1; then
+    NODE="$n"; break
+  fi
+  echo "   $n ($($n -v)) cannot load the database library, skipped"
+done
+rm -f /tmp/wp-node-test.db
+if [ -z "$NODE" ]; then
+  echo "   No working Node.js found. Install Node 22 from https://nodejs.org (linux-arm64) into /opt/node, then run again."
+  exit 1
+fi
+echo "   using Node.js $NODE ($($NODE -v))"
 
 echo "== 3/6 Python for the AI engine (takes a while the first time)"
 [ -x "$DEST/venv/bin/python" ] || python3 -m venv --system-site-packages "$DEST/venv"
-"$DEST/venv/bin/pip" install -q --upgrade pip
-"$DEST/venv/bin/pip" install -q -r "$HERE/deploy/requirements-pi.txt"
+PIP="$DEST/venv/bin/pip"
+if ls "$HERE"/wheels/*.whl >/dev/null 2>&1; then
+  echo "   from the wheels/ folder in the bundle (no internet needed)"
+  "$PIP" install -q --no-index --no-deps "$HERE"/wheels/*.whl
+else
+  echo "   downloading (CPU build of PyTorch; slow Wi-Fi: copy a wheels/ folder instead)"
+  "$PIP" install -q --retries 10 --timeout 60 --no-deps --extra-index-url https://download.pytorch.org/whl/cpu \
+    -r "$HERE/deploy/requirements-pi.txt"
+fi
+"$DEST/venv/bin/python" -c "import torch, ultralytics, cv2, lap; print('   AI packages OK: torch', torch.__version__, '| ultralytics', ultralytics.__version__, '| OpenCV', cv2.__version__)"
 
 echo "== 4/6 data"
 if [ -n "$IMPORT" ]; then
@@ -68,7 +92,8 @@ if [ ! -f /etc/workpass.env ]; then
 fi
 
 echo "== 6/6 start at power-on"
-install -m 644 "$HERE/deploy/workpass.service" /etc/systemd/system/workpass.service
+sed "s#^ExecStart=.*#ExecStart=$NODE $DEST/server.js#" "$HERE/deploy/workpass.service" > /etc/systemd/system/workpass.service
+chmod 644 /etc/systemd/system/workpass.service
 systemctl daemon-reload
 systemctl enable --now workpass
 sleep 5
