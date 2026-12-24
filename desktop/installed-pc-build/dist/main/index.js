@@ -8112,6 +8112,15 @@ setInterval(() => {
 }, 3e3).unref();
 var temp = { c: null, at: 0 };
 function readTemp() {
+  if (process.platform === "linux") {
+    try {
+      const v = Number(fs.readFileSync("/sys/class/thermal/thermal_zone0/temp", "utf8"));
+      temp.c = v > 0 ? Math.round(v / 100) / 10 : null;
+    } catch {
+      temp.c = null;
+    }
+    return;
+  }
   if (Date.now() - temp.at < 6e4) return;
   temp.at = Date.now();
   (0, import_node_child_process2.execFile)(

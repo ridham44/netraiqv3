@@ -11,7 +11,7 @@ camera:
   rotate: 0                                  # 0 | 90 | 180 | 270
 
 models:
-  pose: models/yolo11n-pose_office.pt               # person detection + tracking + 17 body points
+  pose: models/yolo11n-pose.pt                      # person detection + tracking + 17 body points (standard model: on our camera photos it found 139/141 people vs 122/141 for the office model)
   objects: models/yolo11n_office.pt                 # phone, laptop, cup, book... (COCO)
   objects_every: 6                           # run object model every N frames
   posture_cls: models/posture_cls.pt         # sitting / standing classifier (tools/train_posture.py); skipped if missing
