@@ -117,7 +117,48 @@ TORCH_THREADS = int(SCH.get("torch_threads", 2 if os.environ.get("CABIN_HOME") e
 torch.set_num_threads(TORCH_THREADS)
 cv2.setNumThreads(1)
 
-pose_model = YOLO(str(BASE / MOD["pose"]), task="pose")
+def _gpu_pose():
+    """Graphics card for the person model: OpenVINO runs it on the Intel graphics chip most office PCs have, which takes
+    about 9x less processor time (62 vs 584 ms per picture on an i9 + UHD 630, same people found). Needs the exported
+    model next to the .pt (models/<name>_openvino_model). models.accel: auto (default) | cpu. Returns (model, device, text)."""
+    if str(MOD.get("accel", "auto")).lower() in ("cpu", "off", "false", "0"):
+        return None, None, "processor only (models.accel: cpu)"
+    pt = BASE / MOD["pose"]
+    ovd = pt.with_name(pt.stem + "_openvino_model")
+    if not (ovd / (pt.stem + ".xml")).exists():
+        return None, None, "processor only (no graphics-card model)"
+    try:
+        import openvino as ov
+        core = ov.Core()
+        gpus = [(d, str(core.get_property(d, "FULL_DEVICE_NAME"))) for d in core.available_devices if d.startswith("GPU")]
+        intel = [g for g in gpus if "intel" in g[1].lower()]
+        if not intel:     # NVIDIA / AMD through OpenVINO was slower than the processor: use OpenVINO on the processor
+            return YOLO(str(ovd), task="pose"), "cpu", "processor (OpenVINO, no Intel graphics found)"
+        d, name = intel[0]
+        return YOLO(str(ovd), task="pose"), "xpu:%s" % d.split(".")[1] if "." in d else "xpu", "graphics card: %s" % name
+    except Exception as ex:  # noqa: BLE001
+        return None, None, "processor only (graphics card not usable: %s)" % str(ex)[:120]
+
+
+pose_model, POSE_DEV, POSE_ON = _gpu_pose()
+if pose_model is None:
+    pose_model = YOLO(str(BASE / MOD["pose"]), task="pose")
+log.info("[ok]  person model on the %s", POSE_ON)
+
+
+def pose_track(frame):
+    """Person detection + tracking; falls back to the processor model for good if the graphics card fails."""
+    global pose_model, POSE_DEV, POSE_ON
+    kw = dict(persist=True, tracker=str(BASE / "tracker.yaml"), imgsz=MOD["imgsz"], conf=MOD["person_conf"], classes=[0],
+              verbose=False)
+    if POSE_DEV is None:
+        return pose_model.track(frame, **kw)[0]
+    try:
+        return pose_model.track(frame, device=POSE_DEV, **kw)[0]
+    except Exception as ex:  # noqa: BLE001
+        log.warning("graphics card failed (%s): person model back on the processor", str(ex)[:160])
+        pose_model, POSE_DEV, POSE_ON = YOLO(str(BASE / MOD["pose"]), task="pose"), None, "processor only (graphics card failed)"
+        return pose_model.track(frame, **kw)[0]
 obj_model = (try_load("YOLO objects", lambda: YOLO(str(BASE / MOD["objects"]), task="detect"))
              if OBJ.get("enabled", True) else None)
 if obj_model is None and not OBJ.get("enabled", True):
@@ -242,7 +283,19 @@ class Camera(threading.Thread):
                 raise RuntimeError("camera.secret missing (put the camera password in it)")
             url = url.replace("{password}", urllib.parse.quote(sec.read_text().strip(), safe=""))
         os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+        cap = None
+        if os.name == "nt" and str(MOD.get("accel", "auto")).lower() not in ("cpu", "off", "false", "0"):
+            # decode the video on the graphics card (D3D11): main stream 18 instead of 7 pictures/s, gaps 2 s instead of 10
+            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY])
+            if cap.isOpened():
+                hw = int(cap.get(cv2.CAP_PROP_HW_ACCELERATION))
+                if not getattr(self, "_hw_said", False):
+                    log.info("[ok]  camera video decoded on the %s", "graphics card" if hw > 1 else "processor")
+                    self._hw_said = True
+            else:
+                cap.release(); cap = None
+        if cap is None:
+            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
         if not cap.isOpened():
             raise RuntimeError("cannot open RTSP stream (check IP / password / camera online)")
         try:
@@ -1562,8 +1615,7 @@ def analysis_loop(cam):
         last_pose_t = now
 
         t = time.perf_counter()
-        r = pose_model.track(frame, persist=True, tracker=str(BASE / "tracker.yaml"), imgsz=MOD["imgsz"],
-                             conf=MOD["person_conf"], classes=[0], verbose=False)[0]
+        r = pose_track(frame)
         timing("pose+track", (time.perf_counter() - t) * 1000)
         if frame_no == 0:
             log.info("STARTUP first frame analysed %.0fs after launch (%d people)", time.time() - T0,

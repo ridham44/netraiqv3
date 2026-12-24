@@ -1,0 +1,41 @@
+# NetraIQ WorkPass delivery log
+
+As of 24 Dec 2026. The live copy, which the team edits, is the Claude Doc "NetraIQ WorkPass delivery log". This file is a snapshot kept with the code.
+
+Add one row for every exe handed to a client, newest first. Two kinds of exe exist:
+
+- **Full installer** (about 480 MB): installs the app on a new PC. The client version has no customer data. The Work24 version carries the Work24 staff, photos and cameras.
+- **Update** (1 to 6 MB): replaces the app and AI code on a PC that already has the app. It never touches the client's cameras, staff faces, photos or counts. The Work24 update also carries the NVR password once. The client update carries none.
+
+## Delivery log
+
+| Date delivered | Client | File delivered | Type | Version | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 24 Dec 2026 | Rajkot client | NetraIQ-WorkPass-Client-Update-1.0.1-dept28.exe | Update | dept28 | Client update: no Work24 data, no password. |
+| 24 Dec 2026 | Work24 (another PC) | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept28.exe | Update | dept28 | Second Work24 PC. Carries the NVR password once. |
+| 24 Dec 2026 | Confirm which client | NetraIQ-WorkPass-Client-Update-1.0.1-dept27.exe or NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept27.exe | Update | dept27 | Confirm which of the two files went out. |
+| 22 Dec 2026 | Work24 | NetraIQ-Update-1.0.1-w24.dept12-work24.exe | Update | dept12 | Named the final file for Work24 that day. |
+| 22 Dec 2026 | Work24 (confirm) | NetraIQ-Work24-Setup-1.0.1-w24.dept11.exe | Full installer | dept11 | Full install with Work24 staff, photos and cameras. Confirm it was handed over. |
+| 21 Dec 2026 | First client (confirm name) | NetraIQ-Offline-Setup-1.0.1-client.exe | Full installer | 1.0.1-client | First client installer, no customer data. |
+
+## Versions and what each one added
+
+Each version includes everything in the versions below it.
+
+| Version | Built | What it added |
+| --- | --- | --- |
+| dept28 | 24 Dec 2026 | The OUT camera's Camera view shows "Came out" and "Last exit" (who went out last) instead of "Came in". The Department report and its PDF show people going out by hour, in orange, beside people coming in. |
+| dept27 | 24 Dec 2026 | Uses the graphics card. The person model runs on Intel graphics through OpenVINO, with about 9x less processor time. Camera video is decoded on the graphics card (D3D11). Setup lets you choose the main stream (default) or the sub-stream. Setup shows the folder where person photos are saved, with an Open button. Fix: the IN camera lists everyone it sees again, so new people reach the People list. The update grows to about 6 MB. |
+| dept26 | 24 Dec 2026 | Camera video over TCP, so pictures do not break over Wi-Fi. |
+| dept25 | 24 Dec 2026 | Better person detector: it finds 139 of 141 people on Work24 camera photos, against 122 before, women and men alike. |
+| dept21 to dept24 | 22 to 23 Dec 2026 | New name NetraIQ WorkPass. Faces self-learn from confident camera matches. Pictures come from the video stream when the NVR refuses the web login, which fixes the "401" camera cards. The Staff page takes 1 to 5 photos at a time. |
+| dept13 to dept20 | 22 Dec 2026 | Up to 100 training photos per person. The suggested name is preselected, with a Save button. Photos open large on click. Camera cards are on one row, and the Department and In/Out buttons are in one row. New page name "Camera view". Demo data removed. Starts with Windows. Tagline "Visual Intelligence". |
+| dept12 | 22 Dec 2026 | NVR login: clear messages for a wrong password, a blocked IP, a wrong port or HTTPS. A 10-minute pause stops the NVR locking the PC out. Show password button. |
+| dept11 | 22 Dec 2026 | Department report with two dropdowns (Department, Person) and a PDF download of the whole report. |
+| 1.0.1-client | 21 Dec 2026 | First client installer: cameras, AI people counting, staff face recognition, reports. |
+
+## Building and installing
+
+- The exes are built on the build PC into `NetraIQ-Work24-data-2026-12-18\dist`. The app code comes from `installed-pc-build/tools/patch_asar.py`, and the update is packaged by `installed-pc-build/build/update.nsi`.
+- The graphics-card person model (`engine/models/yolo11n-pose_openvino_model`, 6 MB) is not in git. Make it with `YOLO("yolo11n-pose.pt").export(format="openvino", imgsz=640, half=True)` and copy it into `upd/engine/models/` before building an update. Without it, the engine runs the person model on the processor.
+- To install an update on a client's PC, double-click it, then click Next and Finish. The app closes, updates and opens again in about 10 seconds. The previous version is kept in the app folder under `update-backup`.

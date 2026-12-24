@@ -12,7 +12,8 @@ camera:
 
 models:
   pose: models/yolo11n-pose.pt                      # person detection + tracking + 17 body points (standard model: on our camera photos it found 139/141 people vs 122/141 for the office model)
-  objects: models/yolo11n_office.pt                 # phone, laptop, cup, book... (COCO)
+  accel: auto                                # auto: person model on the Intel graphics card (OpenVINO) and video decoded on the graphics card; cpu: processor only
+  objects: models/yolo11n_office.pt                # phone, laptop, cup, book... (COCO)
   objects_every: 6                           # run object model every N frames
   posture_cls: models/posture_cls.pt         # sitting / standing classifier (tools/train_posture.py); skipped if missing
   activity_cls: models/activity_cls.pt       # laptop / phone / other classifier (tools/train_activity.py); skipped if missing

@@ -604,6 +604,34 @@ def patch_js(js):
     # 36) Device health: temperature as a coloured bar like Processor and Memory (amber from 65, red from 85 C)
     js = one(js, "a.temp_c!=null&&w.jsx(`p`,{className:`text-[11px] text-muted`,children:`Temperature ${a.temp_c} °C`})",
              "a.temp_c!=null&&bar(`Temperature`,a.temp_c,`${a.temp_c} °C`)")
+    # 37) Setup: camera stream for AI (main / sub) and the folder where person photos are saved
+    js = one(js, "w.jsx(`option`,{value:`full`,children:e(`stFull`)})]})})]}),",
+             "w.jsx(`option`,{value:`full`,children:e(`stFull`)})]})})]}),"
+             "w.jsxs(`div`,{className:`grid gap-4 sm:grid-cols-2`,children:["
+             "w.jsx(L,{label:`Camera stream for AI`,hint:(h.stream??`main`)===`sub`?`Sub-stream: lighter, for a slow network or a busy computer.`:`Main stream: full detail, best for faces and counting (default).`,"
+             "children:w.jsxs(`select`,{className:x,value:h.stream??`main`,onChange:e=>g({...h,stream:e.target.value}),children:["
+             "w.jsx(`option`,{value:`main`,children:`Main stream (best detail)`}),w.jsx(`option`,{value:`sub`,children:`Sub-stream (lighter)`})]})}),"
+             "w.jsx(L,{label:`Person photos are saved in`,hint:`Staff photos (staff), face pictures from the cameras (faces) and entry pictures (crossings).`,"
+             "children:w.jsxs(`div`,{className:`flex gap-2`,children:[w.jsx(`input`,{className:x,readOnly:!0,value:h.photos_dir??``,title:h.photos_dir??``,onFocus:e=>e.target.select()}),"
+             "w.jsx(j,{size:`sm`,variant:`ghost`,onClick:()=>u(`POST`,`/api/open-photos`),children:`Open`})]})})]}),")
+    js = one(js, "onClick:()=>re({max_ai:h.max_ai,ai_level:h.ai_level,office:h.office,retention_days:h.retention_days})",
+             "onClick:()=>re({max_ai:h.max_ai,ai_level:h.ai_level,office:h.office,retention_days:h.retention_days,stream:h.stream??`main`})")
+    # 38) Camera view of the OUT camera: "Came out" count and "Last exit" (who went out last) instead of came in
+    js = one(js, "w.jsx(on,{label:e(`cameIn`),value:(f?.totals.in??0)+(s===O?IN.length:0),icon:`arrowRight`,tone:`#257de0`}),"
+                 "w.jsx(NqLast,{cam:C,tx:e,onBig:y,staff:g,onChanged:e=>{m(),e&&S()},incoming:IN})",
+                 "C?.door===`out`?w.jsx(on,{label:`Came out`,value:f?.totals.out??0,icon:`arrowRight`,tone:`#f59e0b`}):"
+                 "w.jsx(on,{label:e(`cameIn`),value:(f?.totals.in??0)+(s===O?IN.length:0),icon:`arrowRight`,tone:`#257de0`}),"
+                 "w.jsx(NqLast,{cam:C,tx:e,onBig:y,staff:g,onChanged:e=>{m(),e&&S()},incoming:C?.door===`out`?[]:IN,dir:C?.door===`out`?`out`:`in`},(C?.id??``)+(C?.door??``))")
+    # 39) department report page: going out by hour in orange beside coming in
+    js = one(js, "Hours=hs=>{let mx=Math.max(1,...hs);return w.jsxs(`div`,{children:[w.jsx(`div`,{className:`flex items-end gap-1`,style:{height:`120px`},children:hs.map((v,h)=>",
+             "Hours=(hs,ho)=>{let mx=Math.max(1,...hs,...(ho??[]));return w.jsxs(`div`,{children:[ho?w.jsxs(`div`,{className:`flex gap-4 text-xs text-muted`,style:{marginBottom:`8px`},children:["
+             "w.jsxs(`span`,{className:`inline-flex items-center gap-1.5`,children:[w.jsx(`span`,{style:{width:`10px`,height:`10px`,borderRadius:`2px`,background:`#7c3aed`}}),`Coming in`]}),"
+             "w.jsxs(`span`,{className:`inline-flex items-center gap-1.5`,children:[w.jsx(`span`,{style:{width:`10px`,height:`10px`,borderRadius:`2px`,background:`#f97316`}}),`Going out`]})]}):null,"
+             "w.jsx(`div`,{className:`flex items-end gap-1`,style:{height:`120px`},children:hs.map((v,h)=>ho?w.jsxs(`div`,{style:{flex:1,display:`flex`,alignItems:`flex-end`,gap:`1px`,height:`100%`},children:["
+             "w.jsx(`div`,{title:`${hh(h)}: ${v} came in`,style:{flex:1,height:`${v/mx*100}%`,minHeight:v?`3px`:`0`,background:`#7c3aed`,borderRadius:`3px 3px 0 0`}}),"
+             "w.jsx(`div`,{title:`${hh(h)}: ${ho[h]} went out`,style:{flex:1,height:`${ho[h]/mx*100}%`,minHeight:ho[h]?`3px`:`0`,background:`#f97316`,borderRadius:`3px 3px 0 0`}})]},h):")
+    js = one(js, "title:`People coming in by hour`", "title:`People coming in and going out by hour`")
+    js = one(js, "Hours(D.hours)", "Hours(D.hours,D.hours_out??Array(24).fill(0))")
     return js
 
 
@@ -1001,6 +1029,64 @@ def patch_main(js):
              "    return;\n"
              "  }\n"
              "  if (Date.now() - temp.at < 6e4) return;\n")
+    # 37) camera stream for AI: main (default, full detail) or sub (lighter); NVR channels follow the setting
+    js = one(js, "  retention_days: 30,\n  keep_in_tray: false,", "  retention_days: 30,\n  stream: \"main\",\n  keep_in_tray: false,")
+    js = one(js, "/Streaming/Channels/${ch}02`;", "/Streaming/Channels/${ch}${getSettings().stream === \"sub\" ? \"02\" : \"01\"}`;")
+    js = one(js, "/cam/realmonitor?channel=${ch}&subtype=1`;", "/cam/realmonitor?channel=${ch}&subtype=${getSettings().stream === \"sub\" ? 1 : 0}`;")
+    js = one(js, "...c.kind === \"nvr\" ? { width: 704, height: 576 } :",
+             "...c.kind === \"nvr\" ? (getSettings().stream === \"sub\" ? { width: 704, height: 576 } : { width: 1280, height: 720 }) :")
+    js = one(js, "  if (b.keep_in_tray !== void 0) setSetting(\"keep_in_tray\", !!b.keep_in_tray);\n",
+             "  if (b.keep_in_tray !== void 0) setSetting(\"keep_in_tray\", !!b.keep_in_tray);\n"
+             "  if (b.stream !== void 0) setSetting(\"stream\", b.stream === \"sub\" ? \"sub\" : \"main\");\n")
+    # 37) Setup shows where person photos are saved, with a button that opens the folder
+    js = one(js, "  settings: { ...getSettings(), pin_hash: void 0, has_pin: !!getSettings().pin_hash },",
+             "  settings: { ...getSettings(), pin_hash: void 0, has_pin: !!getSettings().pin_hash, photos_dir: PHOTOS },")
+    js = one(js, "route(\"GET /api/health\", () => health());",
+             "route(\"POST /api/open-photos\", () => {\n"
+             "  fs5.mkdirSync(PHOTOS, { recursive: true });\n"
+             "  void import_electron3.shell.openPath(PHOTOS);\n"
+             "  return { ok: true };\n"
+             "});\n"
+             "route(\"GET /api/health\", () => health());")
+    # 37) the IN door camera lists everyone it sees again ("seen"), so new people reach the People list even when the
+    # line crossing is missed; only the OUT camera skips "seen". Cameras saved with the old setting are fixed here too.
+    js = one(js, "Object.assign(ai, door === \"in\" ? { count_in: true, count_out: false, seen: false } :",
+             "Object.assign(ai, door === \"in\" ? { count_in: true, count_out: false } :")
+    js = one(js, "if (r.id === inId) Object.assign(ai, { count_out: false, count_in: true, seen: false });",
+             "if (r.id === inId) Object.assign(ai, { count_out: false, count_in: true });")
+    js = one(js, "  merge(base, c.settings.ai ?? {});\n",
+             "  merge(base, c.settings.ai ?? {});\n"
+             "  if (base.seen === false && base.count_in !== false && base.count_out === false) delete base.seen;\n")
+    # 38) Camera view knows the camera's door: "out" for the OUT camera (department door or the In/Out page)
+    js = one(js, "    count_lines: countLines(cams().find((c) => c.id === cam0.id)),\n",
+             "    count_lines: countLines(cams().find((c) => c.id === cam0.id)),\n"
+             "    door: (() => { const st = cams().find((c) => c.id === cam0.id)?.settings ?? {}, ai = st.ai ?? {};"
+             " return st.door === \"out\" || ai.count_out === true && ai.count_in === false ? \"out\" : \"in\"; })(),\n")
+    # 39) department report: people going out by hour (orange) beside coming in, on the page and in the PDF
+    js = one(js, "  for (const e of ev) if (e.dir === \"in\" && e.dept_id === dep) { hours[Number(String(e.at).slice(11, 13))]++; if (!e.name) { unknown++; visits++; } }\n",
+             "  for (const e of ev) if (e.dir === \"in\" && e.dept_id === dep) { hours[Number(String(e.at).slice(11, 13))]++; if (!e.name) { unknown++; visits++; } }\n"
+             "  const hours_out = Array(24).fill(0);\n"
+             "  for (const e of ev) if (e.dir === \"out\" && e.dept_id === dep) hours_out[Number(String(e.at).slice(11, 13))]++;\n")
+    js = one(js, "hours, inside, people: Object.values(people)", "hours, hours_out, inside, people: Object.values(people)")
+    js = one(js, "    `<h2>People coming in by hour</h2>${nqHoursChart(D.hours)}` +",
+             "    `<h2>People coming in and going out by hour</h2>${nqHoursIO(D.hours, D.hours_out)}` +")
+    js = one(js, "function nqDeptBody(D) {",
+             "function nqHoursIO(hin, hout) {\n"
+             "  hout = hout ?? Array(24).fill(0);\n"
+             "  const on = hin.map((v, h) => v || hout[h] ? h : -1).filter((h) => h >= 0);\n"
+             "  if (!on.length) return `<p class=\"muted\">Nobody came in or went out during this period.</p>`;\n"
+             "  const a = on[0], z = on[on.length - 1], mx = Math.max(1, ...hin.slice(a, z + 1), ...hout.slice(a, z + 1));\n"
+             "  const bar = (v, c) => `<i style=\"display:block;flex:1;position:relative;height:${Math.round(v * 100 / mx)}%;background:${c};border-radius:2px 2px 0 0\">${v ? `<b style=\"position:absolute;top:-13px;left:-4px;right:-4px;text-align:center;font-size:7.5pt;font-style:normal;color:#374151\">${v}</b>` : \"\"}</i>`;\n"
+             "  let cols = \"\", labels = \"\";\n"
+             "  for (let h = a; h <= z; h++) {\n"
+             "    cols += `<span style=\"flex:1;display:flex;align-items:flex-end;gap:1px;height:100%\">${bar(hin[h], \"#14b8a6\")}${bar(hout[h], \"#f97316\")}</span>`;\n"
+             "    labels += `<span>${String(h).padStart(2, \"0\")}</span>`;\n"
+             "  }\n"
+             "  const key = (c, t) => `<span style=\"display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};vertical-align:-1px\"></span> ${t}`;\n"
+             "  return `<p style=\"font-size:9pt;margin:2px 0 4px\">${key(\"#14b8a6\", \"Coming in\")} &nbsp;&nbsp; ${key(\"#f97316\", \"Going out\")}</p>` +\n"
+             "    `<div style=\"display:flex;align-items:flex-end;gap:4px;height:110px;border-bottom:1px solid #d1d5db;padding-top:14px\">${cols}</div><div class=\"hl\">${labels}</div>`;\n"
+             "}\n"
+             "function nqDeptBody(D) {")
     return js
 
 

@@ -65,6 +65,9 @@ Section "Update"
   File "upd\engine\*.py"
   File "upd\engine\*.yaml"
   File /nonfatal "upd\engine\*.html"
+  ; person model for the graphics card (OpenVINO); the engine falls back to the processor model without it
+  SetOutPath "$INSTDIR\resources\engine\models\yolo11n-pose_openvino_model"
+  File /nonfatal "upd\engine\models\yolo11n-pose_openvino_model\*.*"
 
 !ifdef PWFILE
   ; one-time NVR password: the app encrypts it for this Windows user on start and deletes this file
