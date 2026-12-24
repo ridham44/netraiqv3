@@ -177,7 +177,7 @@ class Alerts:
             cache = self.__dict__.setdefault("_staff_cache", {})
             out, new, missed = [], 0, []
             for s in people:
-                for ph in s.get("photos", []):
+                for ph in s.get("photos", []) + s.get("refs", []):   # refs: faces confirmed on the People list (match only)
                     path = self.staff_dir / ph
                     try:
                         key = (str(path), path.stat().st_mtime)

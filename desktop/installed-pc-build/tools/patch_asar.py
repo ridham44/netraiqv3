@@ -632,6 +632,11 @@ def patch_js(js):
              "w.jsx(`div`,{title:`${hh(h)}: ${ho[h]} went out`,style:{flex:1,height:`${ho[h]/mx*100}%`,minHeight:ho[h]?`3px`:`0`,background:`#f97316`,borderRadius:`3px 3px 0 0`}})]},h):")
     js = one(js, "title:`People coming in by hour`", "title:`People coming in and going out by hour`")
     js = one(js, "Hours(D.hours)", "Hours(D.hours,D.hours_out??Array(24).fill(0))")
+    # 40) People list: "Yes, correct (don't train)" confirms the name without adding photos to training
+    js = one(js, "w.jsx(j,{size:`sm`,variant:`secondary`,icon:`check`,loading:S,onClick:A,children:i(`same`)}),",
+             "w.jsx(j,{size:`sm`,variant:`secondary`,icon:`check`,loading:S,onClick:A,children:i(`same`)}),"
+             "w.jsx(j,{size:`sm`,variant:`ghost`,icon:`checkCircle`,onClick:async()=>{let sid=n.find(t=>t.name===e.name)?.id;if(!sid){c(`error`,`${e.name} is not in Staff any more`);return}let t=await u(`POST`,`/api/counter/confirm`,{id:e.id,staff_id:sid,faces:(e.faces.length?SE:[]).map(k=>e.faces[k]).filter(Boolean)});"
+             "t.ok?(c(`success`,`Confirmed: ${e.name}. The AI will now recognise them more surely (no training photo added).`),o(!1)):c(`error`,t.data.error??`Error`)},children:`Yes, correct (don't train)`}),")
     return js
 
 
@@ -1087,6 +1092,32 @@ def patch_main(js):
              "    `<div style=\"display:flex;align-items:flex-end;gap:4px;height:110px;border-bottom:1px solid #d1d5db;padding-top:14px\">${cols}</div><div class=\"hl\">${labels}</div>`;\n"
              "}\n"
              "function nqDeptBody(D) {")
+    # 40) "Yes, correct (don't train)": the confirmed camera faces become match references for that person
+    # (staff/confirmed, at most 20 per person, oldest dropped). Not training photos: not in the 100, not on the Staff
+    # page; the engine compares faces with them too, so that person's score rises in that camera's light and angle.
+    js = one(js, "  const idx = staffList().filter((s) => s.photos.length).map((s) => ({ id: s.id, name: s.name, photos: s.photos }));\n",
+             "  const refDir = path5.join(STAFF_DIR, \"confirmed\"), refs = fs5.existsSync(refDir) ? fs5.readdirSync(refDir).filter((f) => f.endsWith(\".jpg\")) : [];\n"
+             "  const idx = staffList().filter((s) => s.photos.length).map((s) => ({ id: s.id, name: s.name, photos: s.photos,"
+             " refs: refs.filter((f) => f.startsWith(`${s.id}~`)).map((f) => `confirmed/${f}`) }));\n")
+    js = one(js, "route(\"POST /api/counter/check\", ({ body: b }) => {",
+             "route(\"POST /api/counter/confirm\", ({ body: b }) => {\n"
+             "  const id = str(b.id, 200), sid = str(b.staff_id, 100);\n"
+             "  if (!db.prepare(\"select 1 from staff where id = ?\").get(sid)) fail(\"That staff member no longer exists\", 404);\n"
+             "  if (!db.prepare(\"update crossings set checked = 'ok' where id = ?\").run(id).changes) fail(\"not found\", 404);\n"
+             "  const refDir = path5.join(STAFF_DIR, \"confirmed\");\n"
+             "  fs5.mkdirSync(refDir, { recursive: true });\n"
+             "  let n = 0;\n"
+             "  for (const face of (Array.isArray(b.faces) ? b.faces : []).slice(0, 4)) {\n"
+             "    const src = path5.resolve(FACES_DIR, String(face));\n"
+             "    if (!src.startsWith(path5.resolve(FACES_DIR) + path5.sep) || !fs5.existsSync(src)) continue;\n"
+             "    fs5.copyFileSync(src, path5.join(refDir, `${sid}~${Date.now()}-${n++}.jpg`));\n"
+             "  }\n"
+             "  const mine = fs5.readdirSync(refDir).filter((f) => f.startsWith(`${sid}~`)).sort();\n"
+             "  for (const f of mine.slice(0, Math.max(0, mine.length - 20))) fs5.rmSync(path5.join(refDir, f), { force: true });\n"
+             "  if (n) writeStaffIndex();\n"
+             "  return { ok: true, refs: n };\n"
+             "});\n"
+             "route(\"POST /api/counter/check\", ({ body: b }) => {")
     return js
 
 

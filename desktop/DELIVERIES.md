@@ -24,6 +24,7 @@ Each version includes everything in the versions below it.
 
 | Version | Built | What it added |
 | --- | --- | --- |
+| dept29 | 24 Dec 2026 | People list: new button "Yes, correct (don't train)". It confirms the name and saves the camera face as a match reference for that person (`staff/confirmed`, at most 20 per person, oldest dropped), so the AI recognises them more surely. It is not a training photo: it does not count toward the 100 and does not show on the Staff page. Built, not delivered yet. |
 | dept28 | 24 Dec 2026 | The OUT camera's Camera view shows "Came out" and "Last exit" (who went out last) instead of "Came in". The Department report and its PDF show people going out by hour, in orange, beside people coming in. |
 | dept27 | 24 Dec 2026 | Uses the graphics card. The person model runs on Intel graphics through OpenVINO, with about 9x less processor time. Camera video is decoded on the graphics card (D3D11). Setup lets you choose the main stream (default) or the sub-stream. Setup shows the folder where person photos are saved, with an Open button. Fix: the IN camera lists everyone it sees again, so new people reach the People list. The update grows to about 6 MB. |
 | dept26 | 24 Dec 2026 | Camera video over TCP, so pictures do not break over Wi-Fi. |
