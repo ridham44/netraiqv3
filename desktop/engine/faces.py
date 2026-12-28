@@ -66,10 +66,22 @@ class FaceModel:
         if not det.exists():
             raise FileNotFoundError(det)
         self.det = cv2.FaceDetectorYN.create(str(det), "", (320, 320), min_score, 0.3, 50)
-        self.kind = prefer if (models / RECOGNISERS[prefer]["file"]).exists() else "sface"
+        # AuraFace: the half-size file (124 MB, weights stored as 16-bit, same faces: 1.0000) or else the full 249 MB one.
+        # Run by OpenVINO where the PC has it (4.5x less processor), otherwise by OpenCV (every install has that).
+        self.ov, aura = None, None
+        if prefer == "auraface":
+            aura = next((models / f for f in ("face/auraface_fp16.onnx", RECOGNISERS["auraface"]["file"])
+                         if (models / f).exists()), None)
+        if aura is not None:
+            try:
+                import openvino as ov
+                self.ov = ov.Core().compile_model(str(aura), "CPU", {"INFERENCE_NUM_THREADS": 2, "PERFORMANCE_HINT": "LATENCY"})
+            except Exception:  # noqa: BLE001  no OpenVINO on this PC: OpenCV below
+                self.ov = None
+        self.kind = "auraface" if aura is not None else "sface"
         spec = RECOGNISERS[self.kind]
         if self.kind == "auraface":
-            self.net = cv2.dnn.readNetFromONNX(str(models / spec["file"]))
+            self.net = None if self.ov is not None else cv2.dnn.readNetFromONNX(str(aura))
         else:
             self.net = cv2.FaceRecognizerSF.create(str(models / spec["file"]), "")
         self.dim = spec["dim"]
@@ -115,8 +127,12 @@ class FaceModel:
             if al is None:
                 return None
             if self.kind == "auraface":
-                self.net.setInput(cv2.dnn.blobFromImage(al, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True))
-                e = self.net.forward().ravel()
+                blob = cv2.dnn.blobFromImage(al, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True)
+                if self.ov is not None:
+                    e = np.asarray(self.ov(blob)[0]).ravel()
+                else:
+                    self.net.setInput(blob)
+                    e = self.net.forward().ravel()
             else:
                 e = self.net.feature(al).ravel()
         n = float(np.linalg.norm(e))

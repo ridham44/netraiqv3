@@ -69,9 +69,11 @@ Section "Update"
   SetOutPath "$INSTDIR\resources\engine\models\yolo11n-pose_openvino_model"
   File /nonfatal "upd\engine\models\yolo11n-pose_openvino_model\*.*"
 !ifdef AURAFACE
-  ; accurate face recogniser (249 MB): makensis /DAURAFACE=<path to auraface_glintr100.onnx>
+  ; accurate face recogniser, half size (124 MB, weights stored as 16-bit, same results as the 249 MB file):
+  ; makensis /DAURAFACE=<path to auraface_fp16.onnx>. It replaces the 249 MB file where an earlier update put it.
   SetOutPath "$INSTDIR\resources\engine\models\face"
-  File "/oname=auraface_glintr100.onnx" "${AURAFACE}"
+  File "/oname=auraface_fp16.onnx" "${AURAFACE}"
+  Delete "$INSTDIR\resources\engine\models\face\auraface_glintr100.onnx"
 !endif
 
 !ifdef PWFILE

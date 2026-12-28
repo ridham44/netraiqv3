@@ -11,6 +11,7 @@ Add one row for every exe handed to a client, newest first. Two kinds of exe exi
 
 | Date delivered | Client | File delivered | Type | Version | Notes |
 | --- | --- | --- | --- | --- | --- |
+| 28 Dec 2026 | Work24 | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept31.exe | Update | dept31 | 118.3 MB. AuraFace face recogniser (half size), ghost filter, stricter counting. First start takes several minutes while the face data is prepared once. |
 | 24 Dec 2026 | Rajkot client | NetraIQ-WorkPass-Client-Update-1.0.1-dept28.exe | Update | dept28 | Client update: no Work24 data, no password. |
 | 24 Dec 2026 | Work24 (another PC) | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept28.exe | Update | dept28 | Second Work24 PC. Carries the NVR password once. |
 | 24 Dec 2026 | Confirm which client | NetraIQ-WorkPass-Client-Update-1.0.1-dept27.exe or NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept27.exe | Update | dept27 | Confirm which of the two files went out. |
@@ -24,6 +25,7 @@ Each version includes everything in the versions below it.
 
 | Version | Built | What it added |
 | --- | --- | --- |
+| dept31 | 28 Dec 2026 | Work24 (NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept31.exe, 118.3 MB, delivered 28 Dec 2026; replaced dept30 at 235.5 MB before delivery). Includes the accurate face recogniser AuraFace as a half-size file (`models/face/auraface_fp16.onnx`, 124 MB, weights stored as 16-bit, same results as the 249 MB file; run by OpenVINO where installed, otherwise by OpenCV). The update removes the 249 MB file if an earlier update put it there. In tests AuraFace named in tests 90% named right and none wrong, against 85% and 2 wrong with SFace. Each person is judged by all their photos. Staff face data is prepared once and shared by all cameras. Ghost people (chairs, bags, reflections) are filtered out. Line counts need a real crossing, once per person per direction. People roaming inside are no longer listed as seen. |
 | dept29 | 24 Dec 2026 | People list: new button "Yes, correct (don't train)". It confirms the name and saves the camera face as a match reference for that person (`staff/confirmed`, at most 20 per person, oldest dropped), so the AI recognises them more surely. It is not a training photo: it does not count toward the 100 and does not show on the Staff page. Built, not delivered yet. |
 | dept28 | 24 Dec 2026 | The OUT camera's Camera view shows "Came out" and "Last exit" (who went out last) instead of "Came in". The Department report and its PDF show people going out by hour, in orange, beside people coming in. |
 | dept27 | 24 Dec 2026 | Uses the graphics card. The person model runs on Intel graphics through OpenVINO, with about 9x less processor time. Camera video is decoded on the graphics card (D3D11). Setup lets you choose the main stream (default) or the sub-stream. Setup shows the folder where person photos are saved, with an Open button. Fix: the IN camera lists everyone it sees again, so new people reach the People list. The update grows to about 6 MB. |
