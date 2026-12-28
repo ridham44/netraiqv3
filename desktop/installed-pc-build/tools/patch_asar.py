@@ -1118,6 +1118,9 @@ def patch_main(js):
              "  return { ok: true, refs: n };\n"
              "});\n"
              "route(\"POST /api/counter/check\", ({ body: b }) => {")
+    # 41) counting line: a wider dead band (0.03 of the frame) so people standing on the line are not counted
+    js = one(js, "  base.counter = { lines: countLines(c), margin: 0.02, name_wait_s: 8 };",
+             "  base.counter = { lines: countLines(c), margin: 0.03, min_depth: 0.03, door_near: 0.15, seen_hits: 5, name_wait_s: 8 };")
     return js
 
 

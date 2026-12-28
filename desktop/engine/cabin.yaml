@@ -53,7 +53,7 @@ count_out: false                             # false = record only people coming
 
 faces:
   good_yaw: 0.6                              # live faces turned up to ~45 deg count (staff enrolled with left/right views)
-  recogniser: sface                        # sface = light (37 MB); auraface = large ResNet-100 (249 MB, ~10x slower)
+  recogniser: auraface                     # auraface = accurate ResNet-100 (249 MB, ~0.2 s a face; used when models/face/auraface_glintr100.onnx is there); sface = light (37 MB)
 
 rules:
   drowsy_seconds: 2.0                        # eyes closed this long = drowsy

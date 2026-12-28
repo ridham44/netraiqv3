@@ -708,8 +708,28 @@ def line_side(l, x, y):
     return (dx * (y - ay) - dy * (x - ax)) / n, ((x - ax) * dx + (y - ay) * dy) / (n * n)
 
 
+BODY_KP = int(MOD.get("min_body_points", 4))       # a new person needs this many body points the model is sure of
+BODY_H = float(MOD.get("min_person_h", 0.06))      # and a box at least this tall (fraction of the frame height)
+
+
+def real_body(box, kconf, shape):
+    """Is a new detection a real person? Things the detector mistakes for people (chairs, bags, coats on a hook,
+    reflections in the glass door) score low and have few confident body points (head, shoulders, hips, knees)."""
+    if float(box[3] - box[1]) < BODY_H * shape[0]:
+        return False
+    return int((np.asarray(kconf) >= 0.5).sum()) >= BODY_KP
+
+
+CNT_DEPTH = float(CNT.get("min_depth", 0.03))     # how far on the old side the person must have been (frame fraction)
+CNT_NEAR = float(CNT.get("door_near", 0.15))      # "seen" only for people first seen this close to a line (came from the door)
+
+
 def count_cross(p, x, y, now, frame=None):
     sides = p.__dict__.setdefault("cnt_side", {})
+    far = p.__dict__.setdefault("cnt_far", {})        # deepest point reached on the current side, per line
+    done = p.__dict__.setdefault("cnt_done", set())   # directions already counted for this person
+    if getattr(p, "first_xy", None) is None:
+        p.first_xy = (x, y)
     for i, l in enumerate(CNT_LINES):
         d, t = line_side(l, x, y)
         if t < -CNT_ENDS or t > 1 + CNT_ENDS:                  # far beside the line: not crossing it
@@ -718,12 +738,21 @@ def count_cross(p, x, y, now, frame=None):
         if old is None:
             # first sighting: take the side even close to the line (at a door people appear right at it)
             if abs(d) >= 0.003:
-                sides[i] = side
+                sides[i], far[i] = side, abs(d)
             continue
-        if abs(d) < CNT_MARGIN or old == side:                 # on the line (jitter) or same side: no change
+        if old == side:
+            far[i] = max(far.get(i, 0.0), abs(d))
             continue
-        sides[i] = side
+        if abs(d) < CNT_MARGIN:                                # on the line (jitter): no change
+            continue
+        was_deep = far.get(i, 0.0) >= CNT_DEPTH or not p.trail or len(p.trail) <= 2
+        sides[i], far[i] = side, abs(d)
         way = "in" if side == int(l.get("in", 1)) else "out"
+        # standing on the line and swaying, or walking back and forth near it, is not a crossing:
+        # the person must have been clearly on the other side, and each direction counts once per person
+        if not was_deep or way in done:
+            continue
+        done.add(way)
         if way == "out" and not CFG.get("count_out", True):  # only people coming in are recorded
             continue
         if way == "in" and not CFG.get("count_in", True):    # an OUT camera records only people going out
@@ -860,7 +889,7 @@ def photo_step(p, frame, now):
 
 
 # "Seen": everyone the counting camera sees for a moment (also without crossing a line), with their best picture.
-SEEN_HITS = int(CNT.get("seen_hits", 3))        # sightings before a person is listed
+SEEN_HITS = int(CNT.get("seen_hits", 5))        # sightings before a person is listed (5: no flickers)
 SEEN_WAIT = float(CNT.get("seen_wait_s", 12))    # wait this long for the face name before writing the record
 seen_pending = {}                                # person id -> {"t", "p", "jpg", "area", "shot"}
 
@@ -883,7 +912,13 @@ def seen_step(p, frame, now):
             or p.id in seen_pending:
         return
     fx, fy = float(p.box[0] + p.box[2]) / 2 / frame.shape[1], float(p.box[3]) / frame.shape[0]   # feet
-    if inside_area(fx, fy):
+    if not inside_area(fx, fy):
+        return
+    # only someone who came in through the door (first seen near a counting line) and walked in: people already inside,
+    # walking around the room, are not listed again and again
+    x0, y0 = getattr(p, "first_xy", None) or (fx, fy)
+    near = any(abs(d) <= CNT_NEAR and -CNT_ENDS <= t <= 1 + CNT_ENDS for d, t in (line_side(l, x0, y0) for l in CNT_LINES))
+    if near and math.hypot(fx - x0, fy - y0) >= 0.04:
         seen_pending[p.id] = {"t": now, "p": p}
 
 
@@ -1630,6 +1665,8 @@ def analysis_loop(cam):
                 for pid, box, k, kc in zip(ids, boxes, kxy, kcf):
                     pid = alias.get(pid, pid)
                     p = people.get(pid)
+                    if p is None and not real_body(box, kc, frame.shape):
+                        continue                         # chair, bag, coat, reflection: not a new person
                     if p is None:
                         old = reidentify(box, now)
                         if old is not None:              # same seat/place as someone just lost -> same person

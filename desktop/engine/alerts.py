@@ -175,6 +175,27 @@ class Alerts:
         try:
             people = json.loads(idx.read_text(encoding="utf-8"))
             cache = self.__dict__.setdefault("_staff_cache", {})
+            disk = self._emb_disk_load()                  # face data the other cameras already worked out
+            lock = self._emb_file().with_suffix(".lock")
+            todo = 0
+            for s in people:
+                for ph in s.get("photos", []) + s.get("refs", []):
+                    try:
+                        mt = (self.staff_dir / ph).stat().st_mtime
+                    except OSError:
+                        continue
+                    d = disk.get(ph)
+                    todo += not (d is not None and abs(d[0] - mt) < 1e-3)
+            mine = False
+            if todo > 5:                                  # a big batch: one camera works it out, the others wait for it
+                try:
+                    if lock.exists() and time.time() - lock.stat().st_mtime < 900 and lock.read_text().strip() != str(os.getpid()):
+                        self.log.info("staff faces: another camera is preparing %d photos, waiting for it", todo)
+                        return                            # staff_sig unchanged: tried again in 30 s
+                    lock.write_text(str(os.getpid()))
+                    mine = True
+                except OSError:
+                    pass
             out, new, missed = [], 0, []
             for s in people:
                 for ph in s.get("photos", []) + s.get("refs", []):   # refs: faces confirmed on the People list (match only)
@@ -184,14 +205,30 @@ class Alerts:
                     except OSError:
                         continue
                     if key not in cache:
-                        img = cv2.imread(str(path))
-                        f = self.faces.best_in(img, 16) if img is not None else None
-                        cache[key] = self.faces.embed(img, f) if f is not None else None
-                        new += 1
+                        d = disk.get(ph)
+                        if d is not None and abs(d[0] - key[1]) < 1e-3:
+                            cache[key] = None if d[1] is None else np.asarray(d[1], np.float32)
+                        else:
+                            img = cv2.imread(str(path))
+                            f = self.faces.best_in(img, 16) if img is not None else None
+                            cache[key] = self.faces.embed(img, f) if f is not None else None
+                            new += 1
+                        disk[ph] = (key[1], None if cache[key] is None else [round(float(x), 5) for x in cache[key]])
                     if cache[key] is not None:
                         out.append((s["id"], s["name"], cache[key]))
                     else:
                         missed.append(f"{s['name']} ({ph})")
+            if new:
+                self._emb_disk_save(disk)
+            if mine:
+                try:
+                    lock.unlink()
+                except OSError:
+                    pass
+            cent = {}
+            for sid, name, g in out:                      # each person's average face, for judging by all photos
+                cent.setdefault(sid, [name, []])[1].append(g)
+            self.staff_cent = {sid: (n, self.faces.template(v)) for sid, (n, v) in cent.items()}
             self.staff, self.staff_sig = out, sig
             self.staff_ver += 1
             self.log.info("staff faces loaded: %d photos of %d people (%d new, %.1fs, in background)",
@@ -203,14 +240,41 @@ class Alerts:
         finally:
             self._staff_busy = False
 
+    def _emb_file(self):
+        return self.staff_dir / f"_faces_{self.faces.kind}.json"
+
+    def _emb_disk_load(self):
+        """Saved face data of the staff photos ({photo: (mtime, embedding)}), shared by every camera's engine: with
+        25-30 photos per person each engine would otherwise spend minutes working them out again at every start."""
+        try:
+            return {k: tuple(v) for k, v in json.loads(self._emb_file().read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError):
+            return {}
+
+    def _emb_disk_save(self, disk):
+        try:
+            tmp = self._emb_file().with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(disk), encoding="utf-8")
+            tmp.replace(self._emb_file())
+        except OSError as e:
+            self.log.warning("staff face data not saved: %s", e)
+
     def _rank(self, vec):
-        """[(score, staff id, name)] best first: each person's best photo (more photos = more chances to match)."""
+        """[(score, staff id, name)] best first. A person's score = half their closest photo, half their average face:
+        one odd photo (another person by mistake, a side view, sunglasses) cannot win on its own, and many good photos
+        of the right person add up."""
         per = {}
         for sid, name, g in self.staff:
             c = float(vec @ g)
             if c > per.get(sid, (-1.0, None))[0]:
                 per[sid] = (c, name)
-        return sorted(((c, sid, n) for sid, (c, n) in per.items()), reverse=True)
+        cent = getattr(self, "staff_cent", {})
+        out = []
+        for sid, (c, n) in per.items():
+            if sid in cent:
+                c = 0.5 * c + 0.5 * float(vec @ cent[sid][1])
+            out.append((c, sid, n))
+        return sorted(out, reverse=True)
 
     def face_step(self, p, frame, now):
         """A face from the analysed video (used when the camera has no full-resolution snapshot)."""

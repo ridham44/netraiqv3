@@ -28,7 +28,8 @@ log = logging.getLogger("faces")
 # same / diff: identity list (a face that agrees / disagrees with a person's earlier faces)
 # name / margin: staff check (best staff member, and how far ahead of the next one); unknown: below this = not staff
 RECOGNISERS = {
-    "auraface": {"file": "face/auraface_glintr100.onnx", "dim": 512, "same": 0.45, "diff": 0.15, "name": 0.40, "margin": 0.08, "unknown": 0.20},
+    # name 0.30 / margin 0.08: on the Work24 staff photos 90% named right and none wrong (0.40 left 21% unnamed)
+    "auraface": {"file": "face/auraface_glintr100.onnx", "dim": 512, "same": 0.45, "diff": 0.15, "name": 0.30, "margin": 0.08, "unknown": 0.20},
     "sface": {"file": "face/face_recognition_sface_2021dec.onnx", "dim": 128, "same": 0.40, "diff": 0.20, "name": 0.40, "margin": 0.06, "unknown": 0.30},
 }
 ARCFACE_5PT = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]], np.float32)
