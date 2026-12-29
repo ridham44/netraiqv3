@@ -393,7 +393,14 @@ class Alerts:
                    "name": st["name"], "score": st["score"], "margin": st.get("margin"), "faces": len(st["vecs"]), **info}
             tmp = self.face_dir / f"{fid}.json.tmp"
             tmp.write_text(json.dumps(rec), encoding="utf-8")
-            tmp.replace(self.face_dir / f"{fid}.json")
+            for k in range(6):                       # Windows: the app may be reading the old file right now
+                try:
+                    tmp.replace(self.face_dir / f"{fid}.json")
+                    break
+                except PermissionError:
+                    if k == 5:
+                        raise
+                    time.sleep(0.05)
             with self.lock:
                 self.face_recent.append(rec)
         except OSError as e:

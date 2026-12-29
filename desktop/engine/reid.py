@@ -15,13 +15,17 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import accel
+
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
 class ReID:
     def __init__(self, model_path, store_dir, match=0.70, margin=0.05, max_samples=12, log=None):
-        self.net = cv2.dnn.readNet(str(model_path))
+        self.model_path, self.gpu = str(model_path), None
+        self.net = cv2.dnn.readNet(self.model_path)
+        accel.background(self._load_gpu, "body")            # the processor does it until the graphics chip is ready
         self.store = Path(store_dir)
         self.store.mkdir(parents=True, exist_ok=True)
         self.match, self.margin, self.max_samples = match, margin, max_samples
@@ -30,6 +34,35 @@ class ReID:
         self.people = {}          # person_no -> {"samples": [feat...], "sessions": [[in, out|None]], "inside": bool}
         self._load_today()
 
+    def _load_gpu(self):
+        run, dev = accel.compile_gpu(self.model_path, (1, 3, 256, 128), scale=(-2.0, 2.5))
+        if dev == "GPU":
+            self.gpu = run
+            self.net = None
+
+    @property
+    def device(self):
+        """Where people are compared now: "GPU" or "CPU"."""
+        return "GPU" if self.gpu is not None else "CPU"
+
+    def _body(self, x):
+        gpu = self.gpu
+        if gpu is not None:
+            try:
+                b = gpu(x)[0].ravel()
+                if np.isfinite(b).all():
+                    return b
+                raise RuntimeError("not a number")
+            except Exception as ex:  # noqa: BLE001
+                accel.log.warning("graphics chip failed (%s): people compared on the processor again", str(ex)[:120])
+                self.net = cv2.dnn.readNet(self.model_path)
+                self.gpu = None
+        net = self.net
+        if net is None:                                     # the change-over happened between the two lines above
+            return self._body(x)
+        net.setInput(x)
+        return net.forward().ravel()
+
     # ---------------------------------------------------------------- features
     def features(self, img):
         """img: BGR person crop. Returns {"body": vec768, "col": vec} or None if too small."""
@@ -37,8 +70,7 @@ class ReID:
             return None
         x = cv2.resize(img, (128, 256))[:, :, ::-1].astype(np.float32) / 255
         x = (x - MEAN) / STD
-        self.net.setInput(x.transpose(2, 0, 1)[None].astype(np.float32))
-        b = self.net.forward().ravel().astype(np.float32)
+        b = self._body(x.transpose(2, 0, 1)[None].astype(np.float32)).astype(np.float32)
         b /= (np.linalg.norm(b) + 1e-9)
         h = img.shape[0]
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)

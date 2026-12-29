@@ -199,6 +199,9 @@ def one(s, old, new):
     return s.replace(old, new)
 
 
+GRID_UI = 'function NqRepBtn({cam:c,dept:dp}){let[D]=d(`/api/departments`,1e4),id=dp??D?.cams?.[c]?.dept_id;return w.jsx(j,{variant:`outline`,icon:`file`,title:id||dp===``?void 0:`This camera has no department yet: the report of all departments opens`,onClick:()=>p(id?`/deptreport?dept=${encodeURIComponent(id)}`:`/deptreport`),children:`See detail report`})}function NqGridTable({people:P,who:W,onWho:sw}){let hm=m=>m==null?`–`:m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`,tm=x=>x?String(x).slice(11,16):`–`,cell={padding:`8px 16px 8px 0`,textAlign:`left`,whiteSpace:`nowrap`};return P.length?w.jsx(`div`,{style:{maxHeight:`222px`,overflow:`auto`},children:w.jsxs(`table`,{className:`w-full text-sm`,children:[w.jsx(`thead`,{children:w.jsx(`tr`,{className:`text-xs text-muted`,children:[`Person`,`Visits`,`Total time`,`First in`,`Last out`].map(h=>w.jsx(`th`,{className:`font-medium bg-panel`,style:{...cell,position:`sticky`,top:0,zIndex:1},children:h},h))})}),w.jsx(`tbody`,{children:P.map(x=>w.jsx(`tr`,{className:`border-t border-line`,style:{cursor:`pointer`,background:W===x.name?`color-mix(in srgb, #7c3aed 18%, transparent)`:void 0},onClick:()=>sw(W===x.name?null:x.name),children:[x.name,x.visits,hm(x.minutes),tm(x.first_in),tm(x.last_out)].map((v,k)=>w.jsx(`td`,{className:k?`num`:`font-semibold`,style:cell,children:v},k))},x.name))})]})}):w.jsx(`p`,{className:`text-sm text-muted`,children:`No known people yet today.`})}function NqGridDept({dep:D,live:h,staff:g,tx:tx,onBig:B,reload:R,slow:sl,nonce:NK,single:SG}){let[flt,setFlt]=r.useState(`all`),[who,setWho]=r.useState(null),col=c=>{let isIn=c.door===`in`,L=h?.cameras?.find(x=>x.id===c.id)?.live,inc=isIn?L?.incoming??[]:[],tone=isIn?`#257de0`:`#f59e0b`;return w.jsxs(`div`,{className:`space-y-3`,style:{minWidth:0},children:[w.jsxs(`div`,{className:`flex items-center gap-2`,children:[w.jsx(`span`,{style:{background:tone,color:`#fff`,fontSize:`11px`,fontWeight:700,padding:`2px 8px`,borderRadius:`999px`},children:isIn?`IN`:`OUT`}),w.jsx(`span`,{className:`truncate font-semibold`,children:c.name}),!c.ai&&w.jsx(`span`,{className:`text-xs text-warn`,children:c.ai_on?`AI is starting`:`AI is off: turn it on in All cameras`})]}),w.jsx(rn,{cam:c,tx:tx,slow:sl,nonce:NK}),!c.count_lines.length&&w.jsx(`p`,{className:`text-xs text-warn`,children:`No counting line on this camera yet: draw one in Camera view.`}),w.jsx(on,{label:isIn?`Came in`:`Came out`,value:(isIn?c.totals.in+inc.length:c.totals.out),icon:isIn?`arrowRight`:`logout`,tone}),w.jsx(NqLast,{cam:c,tx:tx,onBig:B,staff:g,onChanged:R,incoming:inc,dir:c.door})]},c.id)},none=x=>w.jsx(`div`,{className:`card grid place-items-center p-6 text-sm text-muted`,style:{minHeight:`160px`,textAlign:`center`},children:`No ${x} camera in this department. Choose one in All cameras.`},x),ins=D.cams.filter(c=>c.door===`in`),outs=D.cams.filter(c=>c.door===`out`),W=who&&(D.people.some(x=>x.name===who)||D.entries.some(x=>x.name===who))?who:null,E=D.entries.filter(x=>(flt===`all`||x.dir===flt)&&(!W||x.name===W)),names=[...new Set([...D.people.map(x=>x.name),...D.entries.map(x=>x.name).filter(Boolean)])].sort((a,b)=>a.localeCompare(b));if(!D.cams.length)return w.jsxs(`section`,{className:`flex flex-wrap items-center gap-3`,children:[w.jsx(`h2`,{className:`text-lg font-bold`,children:D.name}),w.jsx(`p`,{className:`text-sm text-muted`,children:`No In or Out camera in this department yet. Set them in All cameras.`})]});return w.jsxs(`section`,{className:`space-y-4`,children:[!SG&&w.jsxs(`div`,{className:`flex flex-wrap items-center gap-3`,children:[w.jsx(`h2`,{className:`text-lg font-bold`,style:{flex:`1 1 auto`},children:D.name}),w.jsx(NqRepBtn,{dept:D.id})]}),w.jsxs(`div`,{style:{display:`grid`,gap:`20px`,gridTemplateColumns:`repeat(auto-fit,minmax(min(100%,340px),1fr))`,alignItems:`start`},children:[...(ins.length?ins.map(col):[none(`In`)]),...(outs.length?outs.map(col):[none(`Out`)])]}),w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:`Known people today`,description:`Click a person to see only their came in and came out below.`,count:D.people.length}),w.jsx(we,{children:w.jsx(NqGridTable,{people:D.people,who:W,onWho:setWho})})]}),w.jsxs(F,{children:[w.jsx(I,{icon:`users`,title:`People`,description:D.entries.length>=200?`The latest 200 who came in or out today, newest first.`:`Who came in and who came out today, newest first.`,count:E.length,actions:w.jsxs(`div`,{className:`flex flex-wrap items-center gap-2`,children:[w.jsxs(`select`,{className:`field h-8 w-48 text-sm`,value:W??``,onChange:x=>setWho(x.target.value||null),"aria-label":`Person`,children:[w.jsx(`option`,{value:``,children:`All people`}),names.map(n=>w.jsx(`option`,{value:n,children:n},n))]}),w.jsx(me,{value:flt,onChange:setFlt,options:[{value:`all`,label:`All`},{value:`in`,label:`Came in`},{value:`out`,label:`Came out`}]})]})}),w.jsx(we,{children:E.length?w.jsx(`div`,{className:`grid grid-cols-1 gap-3`,style:{maxHeight:`640px`,overflowY:`auto`},children:E.map(x=>w.jsx(an,{e:x,camName:x._cam,staff:g,tx:tx,onBig:B,onChanged:R},x.id))}):w.jsx(`p`,{className:`text-sm text-muted`,children:W||flt!==`all`?`Nothing to show for this choice today.`:`Nobody yet today.`})})]})]})}function NqGrid(){let tx=(k,n={})=>Object.entries(n).reduce((s,[a,b])=>s.replace(`{${a}}`,String(b)),St.en[k]??k),[sel,setSel]=r.useState(()=>localStorage.getItem(`nq-grid-dept`)??``),[RK,sRK]=r.useState(0),[G,R]=d(`/api/camgrid?dept=${encodeURIComponent(sel)}`,3e3),[h]=d(`/api/live`,1e3),[g,sg]=r.useState([]),[v,y]=r.useState(null),S=()=>l(`/api/staff`).then(e=>e&&sg(e.staff.sort((a,b)=>a.name.localeCompare(b.name))));r.useEffect(()=>{S()},[]);let deps=G?.departments??[],cur=deps.some(x=>x.id===sel)?sel:``,show=cur?deps.filter(x=>x.id===cur):[...deps.filter(x=>x.cams.length),...deps.filter(x=>!x.cams.length)],ncam=show.reduce((s,x)=>s+x.cams.length,0),pick=id=>{setSel(id);localStorage.setItem(`nq-grid-dept`,id)};return w.jsxs(`div`,{className:`space-y-6`,children:[w.jsxs(`div`,{style:{display:`flex`,flexWrap:`wrap`,alignItems:`flex-end`,justifyContent:`space-between`,gap:`16px 24px`},children:[w.jsx(`div`,{style:{flex:`1 1 300px`,maxWidth:`520px`,minWidth:0},children:w.jsx(ie,{noRefresh:!0,eyebrow:`Departments`,icon:`grid`,title:`Camera grid`,description:`The In and Out cameras of each department side by side, with who came in and who came out today.`})}),w.jsxs(`div`,{style:{display:`flex`,alignItems:`center`,gap:`8px`,flexShrink:0},children:[w.jsxs(`select`,{className:`field h-10 text-sm`,style:{width:`180px`},value:cur,onChange:x=>pick(x.target.value),"aria-label":`Department`,children:[w.jsx(`option`,{value:``,children:`All departments`}),deps.map(q=>w.jsx(`option`,{value:q.id,children:q.name},q.id))]}),w.jsx(j,{variant:`outline`,icon:`refresh`,onClick:()=>{R();S();sRK(k=>k+1)},children:`Refresh`}),w.jsx(NqRepBtn,{dept:cur})]})]}),!G?w.jsx(`p`,{className:`text-sm text-muted`,children:`Loading…`}):!deps.length?w.jsx(F,{children:w.jsx(we,{children:w.jsx(Ee,{icon:`grid`,title:`No departments yet`,description:`Create a department, then set its In and Out cameras in All cameras.`,action:w.jsx(j,{icon:`plus`,onClick:()=>p(`/depts`),children:`Departments`})})})}):show.map((x,k)=>w.jsxs(r.Fragment,{children:[k>0&&w.jsx(`hr`,{className:`border-t-2 border-line`,"aria-hidden":`true`}),w.jsx(NqGridDept,{dep:x,live:h,staff:g,tx:tx,onBig:y,reload:k=>{R(),k&&S()},slow:ncam>2?ncam*120:0,nonce:RK,single:!!cur})]},x.id)),v&&w.jsxs(`div`,{className:`fixed inset-0 z-50 grid place-items-center bg-black/80 p-6`,onClick:()=>y(null),role:`dialog`,children:[w.jsx(`img`,{src:v,alt:``,className:`max-h-full max-w-full rounded-xl`}),w.jsx(j,{className:`absolute right-6 top-6`,variant:`outline`,icon:`x`,onClick:()=>y(null),children:`Close`})]})]})}'
+
+
 def patch_js(js):
     # 1) video component: reconnect when no frame arrives, accept a nonce to force a fresh connection
     js = one(js,
@@ -637,6 +640,73 @@ def patch_js(js):
              "w.jsx(j,{size:`sm`,variant:`secondary`,icon:`check`,loading:S,onClick:A,children:i(`same`)}),"
              "w.jsx(j,{size:`sm`,variant:`ghost`,icon:`checkCircle`,onClick:async()=>{let sid=n.find(t=>t.name===e.name)?.id;if(!sid){c(`error`,`${e.name} is not in Staff any more`);return}let t=await u(`POST`,`/api/counter/confirm`,{id:e.id,staff_id:sid,faces:(e.faces.length?SE:[]).map(k=>e.faces[k]).filter(Boolean)});"
              "t.ok?(c(`success`,`Confirmed: ${e.name}. The AI will now recognise them more surely (no training photo added).`),o(!1)):c(`error`,t.data.error??`Error`)},children:`Yes, correct (don't train)`}),")
+    # 42) People list: '+ New person / someone else' on every entry with a photo, even when the AI already named it
+    #     or it was confirmed (before, the New person choice showed only on Unknown entries)
+    js = one(js, "re=T&&(!e.name||l)&&e.checked!==`named`", "re=T&&(!e.name||l)")
+    js = one(js, "!T&&w.jsx(`p`,{className:`text-xs text-muted`,children:i(`noTrain`)}),",
+             "!T&&w.jsx(`p`,{className:`text-xs text-muted`,children:i(`noTrain`)}),"
+             "T&&!re&&w.jsx(`div`,{className:`pt-1`,children:w.jsx(j,{size:`sm`,variant:`ghost`,icon:`plus`,onClick:()=>{p(``);d(!0)},children:`Someone else / + New person`})}),")
+    # 43) Camera grid page: In + Out cameras of every department, latest came in / came out, known people, People list
+    js = one(js, "function nn({cams:e,current:t,onPick:n,tx:i}){", GRID_UI + "function nn({cams:e,current:t,onPick:n,tx:i}){")
+    js = one(js, "t.startsWith(`/inout`)?w.jsx(NqInOut,{}):", "t.startsWith(`/camgrid`)?w.jsx(NqGrid,{}):t.startsWith(`/inout`)?w.jsx(NqInOut,{}):")
+    js = one(js, "{href:`/depts`,label:`depts`,hint:`deptsHint`,icon:`grid`},",
+                 "{href:`/camgrid`,label:`camGrid`,hint:`camGridHint`,icon:`layers`},{href:`/depts`,label:`depts`,hint:`deptsHint`,icon:`grid`},")
+    js = one(js, "b={en:{inOut:`In / Out`,", "b={en:{camGrid:`Camera grid`,camGridHint:`In and Out cameras by department`,inOut:`In / Out`,")
+    #     many cameras at once: fewer pictures per second each (slow = ms between pictures)
+    js = one(js, "function rn({cam:e,tx:t,nonce:N}){", "function rn({cam:e,tx:t,nonce:N,slow:SL}){")
+    js = one(js, "w.jsx(ue,{src:s(`/ai/${e.id}/video`),alt:e.name,nonce:N,", "w.jsx(ue,{src:s(`/ai/${e.id}/video`),alt:e.name,nonce:N,slow:SL,")
+    js = one(js, "function NqPoll({src:e,alt:t,className:n,nonce:N}){", "function NqPoll({src:e,alt:t,className:n,nonce:N,slow:SL}){")
+    js = one(js, "Math.max(30,110-(Date.now()-t0))", "Math.max(30,(SL||110)-(Date.now()-t0))")
+    js = one(js, "clearTimeout(T);clearTimeout(W)}},[e,N]);", "clearTimeout(T);clearTimeout(W)}},[e,N,SL]);")
+    # 44) "See detail report" on Camera view (and Camera grid): opens the report on that camera's department
+    js = one(js, "w.jsx(j,{variant:`outline`,icon:`refresh`,onClick:()=>{sRK(e=>e+1),m()},children:e(`refresh`)}),",
+                 "w.jsxs(`div`,{className:`flex flex-wrap items-center justify-end gap-2`,children:[w.jsx(NqRepBtn,{cam:C.id}),"
+                 "w.jsx(j,{variant:`outline`,icon:`refresh`,onClick:()=>{sRK(e=>e+1),m()},children:e(`refresh`)})]}),")
+    js = one(js, "[dep,setDep]=r.useState(``),[who,setWho]=r.useState(``),mode=",
+                 "[dep,setDep]=r.useState(()=>new URLSearchParams(location.hash.split(`?`)[1]??``).get(`dept`)??``),[who,setWho]=r.useState(``),mode=")
+    # 45) cards and badges say "Came in" / "Came out" ("Seen" only for people who did not cross the line)
+    js = one(js, "e.dir===`out`?i(`out`):`Seen`]", "e.dir===`out`?`Came out`:e.dir===`in`?`Came in`:`Seen`]")
+    js = one(js, "style:{background:e.dir===`out`?`#e76624`:`#a1a1aa`}", "style:{background:e.dir===`out`?`#f59e0b`:e.dir===`in`?`#338ced`:`#a1a1aa`}")
+    js = one(js, "children:DR===`out`?`Last exit`:t(`lastEntry`)", "children:DR===`out`?`Latest came out`:`Latest came in`")
+    js = one(js, "DR===`out`?`Nobody went out yet today`:", "DR===`out`?`Nobody came out yet today`:")
+    #     the badge fits the small picture; both videos on Camera grid are the same height (cameras are 16:9)
+    js = one(js, "font-semibold text-white`,children:[w.jsx(`span`,{className:`h-2 w-2 rounded-full`,style:{background:e.dir===`out`?",
+                 "font-semibold text-white`,style:{whiteSpace:`nowrap`,left:`4px`,top:`4px`,padding:`1px 5px`,fontSize:`10px`,gap:`3px`},children:[w.jsx(`span`,{className:`h-2 w-2 rounded-full`,style:{background:e.dir===`out`?")
+    js = one(js, "aspectRatio:`${c} / ${l}`", "aspectRatio:SL!==void 0?`16 / 9`:`${c} / ${l}`")
+    # 46) sidebar Device health: graphics card use, and where each camera's AI runs (GPU / CPU)
+    js = one(js, "bar(`Memory`,mp,", "a.gpu_pct!=null&&bar(`Graphics card`,a.gpu_pct,`${a.gpu_pct}%`),bar(`Memory`,mp,")
+    js = one(js, "`starting`:`${c.fps} fps`})]},c.id))", "`starting`:`${c.dev?c.dev+` · `:``}${c.fps} fps`})]},c.id))")
+    # 47) Staff, Seen by the cameras: "+ New person" tile after the photos opens a small form in the same card
+    js = one(js, "function rt(){let{t:e,lang:t}=E(),",
+             "function NqNewP({faces:F0,onDone:od,onClose:oc}){let t=fe(),[n,sn]=r.useState(``),[ro,sr]=r.useState(``),[ok,so]=r.useState(!1),[b,sb]=r.useState(!1),B0=r.useRef(!1),"
+             "save=async()=>{if(B0.current)return;if(!F0.length)return t(`info`,`Tick at least one photo`);if(!n.trim())return t(`info`,`Type the name of this person`);"
+             "if(!ok)return t(`info`,`Tick that this person agreed`);B0.current=!0;sb(!0);let x=await u(`POST`,`/api/staff`,{name:n.trim(),role:ro.trim(),consent:!0,photos:[],faces:F0.slice(0,100)});B0.current=!1;sb(!1);"
+             "x.ok?(t(`success`,`New person added`,n.trim()),oc(),od()):t(`error`,x.data.error??`Error`)};"
+             "return w.jsxs(`div`,{className:`rounded-xl bg-subtle/60 p-3 ring-1 ring-line`,style:{display:`grid`,gap:`10px`},onKeyDown:x=>{x.key===`Escape`?oc():x.key===`Enter`&&x.target.type===`text`&&save()},children:["
+             "w.jsx(`p`,{className:`text-sm font-semibold`,children:`Add as a new person with ${F0.length} photo${F0.length===1?``:`s`}`}),"
+             "w.jsxs(`div`,{style:{display:`grid`,gap:`8px`,gridTemplateColumns:`repeat(auto-fit,minmax(150px,1fr))`},children:["
+             "w.jsx(`input`,{type:`text`,className:`field h-9 w-full text-sm`,placeholder:`Name`,value:n,maxLength:80,autoFocus:!0,onChange:x=>sn(x.target.value)}),"
+             "w.jsx(`input`,{type:`text`,className:`field h-9 w-full text-sm`,placeholder:`Role or team (optional)`,value:ro,maxLength:80,onChange:x=>sr(x.target.value)})]}),"
+             "w.jsxs(`label`,{className:`flex items-start gap-2 text-xs text-muted`,children:[w.jsx(`input`,{type:`checkbox`,checked:ok,onChange:x=>so(x.target.checked)}),St.en.consent]}),"
+             "w.jsxs(`div`,{className:`flex items-center gap-2`,children:[w.jsx(j,{size:`sm`,icon:`check`,loading:b,onClick:save,children:`Save new person`}),w.jsx(j,{size:`sm`,variant:`ghost`,onClick:oc,children:`Cancel`})]})]})}"
+             "function rt(){let{t:e,lang:t}=E(),[NP,sNP]=r.useState(null),")
+    js = one(js, "children:w.jsx(O,{name:`trash`,size:12})})]},t.path)})}),w.jsxs(`div`,{className:`flex items-center gap-2`,children:[",
+             "children:w.jsx(O,{name:`trash`,size:12})})]},t.path)}).concat(w.jsxs(`button`,{type:`button`,disabled:!!C,onClick:()=>sNP(k=>k===n.key?null:n.key),\"aria-expanded\":NP===n.key,"
+             "className:`grid aspect-square w-full place-items-center rounded-lg border border-dashed border-line-strong text-muted transition hover:text-fg`,style:{alignContent:`center`,gap:`4px`,fontSize:`11px`,fontWeight:600,lineHeight:1.2},"
+             "children:[w.jsx(O,{name:`plus`,size:18}),`New person`]},`nq-new`))}),NP===n.key&&w.jsx(NqNewP,{faces:te(n),onClose:()=>sNP(null),onDone:()=>{A(),ee()}}),w.jsxs(`div`,{className:`flex items-center gap-2`,children:[")
+    # 48) Camera grid: small "Latest came in / came out" cards
+    js = one(js, "onChanged:o,incoming:L,dir:DR}){", "onChanged:o,incoming:L,dir:DR,small:SM}){")
+    js = one(js, "className:`card nq-card p-4`", "className:`card nq-card p-4 ${SM?`nq-small`:``}`")
+    js = one(js, ".nq-live>div:last-child{flex:1 1 0}}`", ".nq-live>div:last-child{flex:1 1 0}}"
+             ".nq-small{padding:10px 12px!important}.nq-small>div:nth-child(2)>span{width:24px!important;height:24px!important;border-radius:7px}"
+             ".nq-small>div:nth-child(2)>span svg{width:13px;height:13px}.nq-small>div:nth-child(2){gap:8px}"
+             ".nq-small .nq-last,.nq-small .nq-live{margin-top:8px!important}.nq-small .nq-last>div,.nq-small .nq-live{flex-direction:row!important;align-items:flex-start!important;gap:10px}"
+             ".nq-small .nq-last>div>button:first-child{width:92px!important;height:92px!important;flex-shrink:0}"
+             ".nq-small .nq-live>div:first-child{width:92px!important;height:92px!important;flex-shrink:0}"
+             ".nq-small .nq-last>div>div{flex:1 1 0!important;row-gap:5px!important;padding:0!important}"
+             ".nq-small .nq-last p.mb-1{display:none}.nq-small .nq-last .h-12{width:32px!important;height:32px!important}"
+             ".nq-small .nq-last .bg-panel{border:0;padding:0;background:none;gap:6px}.nq-small .nq-last .w-64{width:auto!important;flex:1 1 130px;min-width:0;height:30px;padding-top:0;padding-bottom:0;font-size:12px}`")
+    js = one(js, "incoming:inc,dir:c.door})]},c.id)}", "incoming:inc,dir:c.door,small:!0})]},c.id)}")
     return js
 
 
@@ -1121,6 +1191,57 @@ def patch_main(js):
     # 41) counting line: a wider dead band (0.03 of the frame) so people standing on the line are not counted
     js = one(js, "  base.counter = { lines: countLines(c), margin: 0.02, name_wait_s: 8 };",
              "  base.counter = { lines: countLines(c), margin: 0.03, min_depth: 0.03, door_near: 0.15, seen_hits: 5, name_wait_s: 8 };")
+    # 43) Camera grid: every department with its In / Out cameras, today's came in / came out and known people
+    js = one(js, 'route("GET /api/camview", ({ query: q }) => {', 'const nqCamview = ({ query: q }) => {')
+    js = one(js, "  return { cameras: list, cam, day, today: localDay(), totals, entries };\n});",
+             "  return { cameras: list, cam, day, today: localDay(), totals, entries };\n};\nroute(\"GET /api/camview\", nqCamview);\n"
+             "route(\"GET /api/camgrid\", ({ query: q }) => {\n"
+             "  nqDept();\n"
+             "  const all = cams().filter((c) => c.settings?.dept_id && (c.settings.door === \"in\" || c.settings.door === \"out\"));\n"
+             "  return { today: localDay(), departments: db.prepare(\"select id, name from departments order by name collate nocase\").all().map((dp) => {\n"
+             "    const entries = [], list = [], pick = q.get(\"dept\");\n"
+             "    if (pick && pick !== dp.id) return { ...dp, cams: [], entries, people: [], inside: [] };\n"
+             "    const mine = new Map(db.prepare(\"select id, camera_id || dir as k from crossings where day = ? and dept_id = ?\").all(localDay(), dp.id).map((x) => [x.id, x.k]));   // same rows as the report\n"
+             "    const num = (k) => { let n = 0; for (const v of mine.values()) if (v === k) n++; return n; };\n"
+             "    for (const c of all.filter((x) => x.settings.dept_id === dp.id)) {\n"
+             "      const v = nqCamview({ query: new URLSearchParams({ cam: c.id, dir: c.settings.door }) });\n"
+             "      if (v.cam?.id !== c.id) continue;   // camera switched off\n"
+             "      list.push({ ...v.cam, door: c.settings.door, totals: { in: num(c.id + \"in\"), out: num(c.id + \"out\") } });\n"
+             "      for (const e of v.entries) if (mine.has(e.id)) entries.push({ ...e, _cam: c.name });\n"
+             "    }\n"
+             "    entries.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0);\n"
+             "    const r = nqDetail(new URLSearchParams({ dept: dp.id }));\n"
+             "    return { ...dp, cams: list, entries: entries.slice(0, 200), people: r.people, inside: r.inside };\n"
+             "  }) };\n"
+             "});")
+    #     Last out only from a real exit (a visit closed by a second "came in" used that time)
+    js = one(js, "if (v.out && (!p.last_out || v.out > p.last_out)) p.last_out = v.out;\n    if (v.how === \"inside now\")",
+             "if (v.out && (v.how === \"left\" || v.how === \"entry not seen\") && (!p.last_out || v.out > p.last_out)) p.last_out = v.out;\n    if (v.how === \"inside now\")")
+    js = one(js, "const nqCamview = (", "try { db.exec(\"create index if not exists face_sightings_cam on face_sightings (camera_id, at)\"); } catch {}\nconst nqCamview = (")
+    # 46) sidebar: graphics card use (gpu_use.py, one small helper) and where each camera's person model runs
+    js = one(js, "function health() {\n  readTemp();",
+             "var gpuUse = { pct: null, at: 0, proc: null, tried: 0, bad: 0 };\n"
+             "process.once(\"exit\", () => gpuUse.proc?.kill());\n"
+             "function readGpu() {\n"
+             "  if (process.platform !== \"win32\" || gpuUse.proc || gpuUse.bad > 2 || Date.now() - gpuUse.tried < 6e4) return;\n"
+             "  gpuUse.tried = Date.now();\n"
+             "  try {\n"
+             "    const p = (0, import_node_child_process2.spawn)(pythonPath(), [\"-I\", path6.join(ENGINE, \"gpu_use.py\"), \"4\"], { windowsHide: true, stdio: [\"ignore\", \"pipe\", \"ignore\"] });\n"
+             "    gpuUse.proc = p;\n"
+             "    p.stdout.on(\"data\", (d) => {\n"
+             "      const m = /\"gpu\": (\\d+)/.exec(String(d));\n"
+             "      if (m) gpuUse.pct = Number(m[1]), gpuUse.at = Date.now();\n"
+             "    });\n"
+             "    p.on(\"error\", () => { gpuUse.proc = null; });\n"
+             "    p.on(\"exit\", () => { gpuUse.proc = null; if (Date.now() - gpuUse.tried < 1e4) gpuUse.bad++; });\n"
+             "  } catch {\n"
+             "    gpuUse.proc = null;\n"
+             "  }\n"
+             "}\n"
+             "function health() {\n  readTemp();\n  readGpu();")
+    js = one(js, "    fps: engines.cabin.get(c.id)?.d?.fps ?? null,\n    error:",
+             "    fps: engines.cabin.get(c.id)?.d?.fps ?? null,\n    dev: engines.cabin.get(c.id)?.d?.accel?.person ?? null,\n    error:")
+    js = one(js, "    temp_c: temp.c,", "    temp_c: temp.c,\n    gpu_pct: Date.now() - gpuUse.at < 2e4 ? gpuUse.pct : null,")
     return js
 
 

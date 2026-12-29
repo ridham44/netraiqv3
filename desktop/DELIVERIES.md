@@ -1,6 +1,6 @@
 # NetraIQ WorkPass delivery log
 
-As of 24 Dec 2026. The live copy, which the team edits, is the Claude Doc "NetraIQ WorkPass delivery log". This file is a snapshot kept with the code.
+As of 29 Dec 2026. The live copy, which the team edits, is the Claude Doc "NetraIQ WorkPass delivery log". This file is a snapshot kept with the code.
 
 Add one row for every exe handed to a client, newest first. Two kinds of exe exist:
 
@@ -25,6 +25,8 @@ Each version includes everything in the versions below it.
 
 | Version | Built | What it added |
 | --- | --- | --- |
+| dept33 | 29 Dec 2026 | Not delivered yet. New Camera grid page: each department's In and Out cameras side by side, latest came in / came out, a table of known people (scrolls after 5) and the People list. "See detail report" button on Camera view and Camera grid. Photo badges say "Came in" / "Came out". Staff page: "+ New person" tile on every "Seen by the cameras" card. Face recognition and body matching run on Intel graphics too (face finding stays on the processor). Camera view no longer freezes: the video keeps moving when the AI is behind, and shows "Camera reconnecting" when the camera stops. Sidebar shows graphics card use and GPU or CPU per camera. Department report: "Last out" is only a real exit. The Rajkot client update adds a small OpenVINO and AuraFace. |
+| dept32 | 28 Dec 2026 | Work24 only, not delivered. "Someone else / + New person" button on every People entry with a photo. |
 | dept31 | 28 Dec 2026 | Work24 (NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept31.exe, 118.3 MB, delivered 28 Dec 2026; replaced dept30 at 235.5 MB before delivery). Includes the accurate face recogniser AuraFace as a half-size file (`models/face/auraface_fp16.onnx`, 124 MB, weights stored as 16-bit, same results as the 249 MB file; run by OpenVINO where installed, otherwise by OpenCV). The update removes the 249 MB file if an earlier update put it there. In tests AuraFace named in tests 90% named right and none wrong, against 85% and 2 wrong with SFace. Each person is judged by all their photos. Staff face data is prepared once and shared by all cameras. Ghost people (chairs, bags, reflections) are filtered out. Line counts need a real crossing, once per person per direction. People roaming inside are no longer listed as seen. |
 | dept29 | 24 Dec 2026 | People list: new button "Yes, correct (don't train)". It confirms the name and saves the camera face as a match reference for that person (`staff/confirmed`, at most 20 per person, oldest dropped), so the AI recognises them more surely. It is not a training photo: it does not count toward the 100 and does not show on the Staff page. Built, not delivered yet. |
 | dept28 | 24 Dec 2026 | The OUT camera's Camera view shows "Came out" and "Last exit" (who went out last) instead of "Came in". The Department report and its PDF show people going out by hour, in orange, beside people coming in. |

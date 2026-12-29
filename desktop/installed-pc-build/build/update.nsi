@@ -76,6 +76,16 @@ Section "Update"
   Delete "$INSTDIR\resources\engine\models\face\auraface_glintr100.onnx"
 !endif
 
+!ifdef OVDIR
+  ; small OpenVINO (Intel graphics + processor only) for PCs set up with the slim installer, so the AI can use the
+  ; graphics chip: makensis /DOVDIR=<folder holding openvino\>. Left alone when the PC already has OpenVINO.
+  IfFileExists "$INSTDIR\resources\python\Lib\site-packages\openvino\__init__.py" ov_done 0
+  DetailPrint "Adding graphics card support..."
+  SetOutPath "$INSTDIR\resources\python\Lib\site-packages"
+  File /r /x __pycache__ "${OVDIR}\*.*"
+ov_done:
+!endif
+
 !ifdef PWFILE
   ; one-time NVR password: the app encrypts it for this Windows user on start and deletes this file
   DetailPrint "Saving the NVR password..."

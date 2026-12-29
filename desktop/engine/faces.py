@@ -23,6 +23,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import accel
+
 log = logging.getLogger("faces")
 
 # same / diff: identity list (a face that agrees / disagrees with a person's earlier faces)
@@ -89,6 +91,61 @@ class FaceModel:
         self.name_at, self.margin, self.unknown_below = spec["name"], spec["margin"], spec["unknown"]
         self.good_px, self.good_yaw, self.good_blur = good_px, good_yaw, good_blur
         self.lock = threading.Lock()                        # OpenCV nets are not safe to share between threads
+        self.det_lock = threading.Lock()                    # finding faces does not wait for recognising one
+        # graphics chip (accel.py): everything above stays loaded until the GPU version is ready and checked
+        self.gpu = None
+        self._rec_file = aura if aura is not None else models / spec["file"]
+        accel.background(self._load_gpu, "faces")
+
+    def _load_gpu(self):
+        run, dev = accel.compile_gpu(self._rec_file, (1, 3, 112, 112),
+                                     scale=(-1.0, 1.0) if self.kind == "auraface" else (0.0, 255.0))
+        if dev == "GPU":
+            with self.lock:
+                self.gpu = run
+                if self.kind == "auraface":                 # SFace keeps its OpenCV net: it also aligns the faces
+                    self.ov = self.net = None
+        log.info("[ok]  face models: recogniser on the %s, detector on the %s", self.device, self.det_device)
+
+    @property
+    def device(self):
+        """Where faces are recognised now: "GPU" or "CPU"."""
+        return "GPU" if self.gpu is not None else "CPU"
+
+    @property
+    def det_device(self):
+        """YuNet stays on the processor: on the graphics chip the boxes and eye / mouth points moved a little, enough
+        to change who a small face looks like (29 Dec, 354 faces: same-face score 0.95 on average, 0.19 at worst)."""
+        return "CPU"
+
+    def _cpu_auraface(self, blob):
+        if self.ov is None and self.net is None:            # the graphics chip failed after the change-over
+            c = accel.core()
+            if c is not None:
+                self.ov = c.compile_model(str(self._rec_file), "CPU", {"INFERENCE_NUM_THREADS": 2, "PERFORMANCE_HINT": "LATENCY"})
+            else:
+                self.net = cv2.dnn.readNetFromONNX(str(self._rec_file))
+        if self.ov is not None:
+            return np.asarray(self.ov(blob)[0]).ravel()
+        self.net.setInput(blob)
+        return self.net.forward().ravel()
+
+    def _vector(self, al):
+        """Aligned 112x112 face -> raw embedding, on the graphics chip when it is ready."""
+        if self.kind == "auraface":
+            blob = cv2.dnn.blobFromImage(al, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True)
+        elif self.gpu is not None:
+            blob = cv2.dnn.blobFromImage(al, 1.0, (112, 112), (0, 0, 0), swapRB=True)      # what SFace's feature() does
+        if self.gpu is not None:
+            try:
+                e = self.gpu(blob)[0].ravel()
+                if np.isfinite(e).all():
+                    return e
+                raise RuntimeError("not a number")
+            except Exception as ex:  # noqa: BLE001
+                log.warning("graphics chip failed (%s): faces recognised on the processor again", str(ex)[:120])
+                self.gpu = None
+        return self._cpu_auraface(blob) if self.kind == "auraface" else self.net.feature(al).ravel()
 
     # ---------------------------------------------------------------- detection
     def detect(self, img, min_px=0):
@@ -98,7 +155,7 @@ class FaceModel:
         h, w = img.shape[:2]
         s = 160.0 / max(h, w) if max(h, w) < 160 else 1.0
         im = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_CUBIC) if s != 1.0 else img
-        with self.lock:
+        with self.det_lock:
             self.det.setInputSize((im.shape[1], im.shape[0]))
             _, f = self.det.detect(im)
         if f is None:
@@ -126,15 +183,7 @@ class FaceModel:
             al = aligned if aligned is not None else self._aligned(img, face)
             if al is None:
                 return None
-            if self.kind == "auraface":
-                blob = cv2.dnn.blobFromImage(al, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), swapRB=True)
-                if self.ov is not None:
-                    e = np.asarray(self.ov(blob)[0]).ravel()
-                else:
-                    self.net.setInput(blob)
-                    e = self.net.forward().ravel()
-            else:
-                e = self.net.feature(al).ravel()
+            e = self._vector(al)
         n = float(np.linalg.norm(e))
         return (e / n).astype(np.float32) if n > 0 else None
 

@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import socket
 import urllib.request
 from collections import Counter, deque
 from datetime import datetime
@@ -117,6 +118,22 @@ TORCH_THREADS = int(SCH.get("torch_threads", 2 if os.environ.get("CABIN_HOME") e
 torch.set_num_threads(TORCH_THREADS)
 cv2.setNumThreads(1)
 
+# compiled graphics-card programs: later starts take ~1 s instead of ~20 s; one folder (~200 MB) for all cameras
+OV_CACHE = (BASE.parent / "_ov_cache") if os.environ.get("CABIN_HOME") else BASE / "ov_cache"
+try:
+    OV_CACHE.mkdir(exist_ok=True)
+except OSError:
+    OV_CACHE = None
+try:                                     # face / body models on the graphics card (accel.py), when this install has it
+    import accel as ACC
+    ACC.configure(MOD.get("accel", "auto"), cache_dir=OV_CACHE)
+    ACC.quiet_ultralytics()              # do not spin a processor core while the graphics chip works
+except Exception as _ex:  # noqa: BLE001
+    ACC = None
+    if not isinstance(_ex, ModuleNotFoundError):
+        log.warning("graphics card for faces / body not set up: %s", str(_ex)[:160])
+
+
 def _gpu_pose():
     """Graphics card for the person model: OpenVINO runs it on the Intel graphics chip most office PCs have, which takes
     about 9x less processor time (62 vs 584 ms per picture on an i9 + UHD 630, same people found). Needs the exported
@@ -144,6 +161,36 @@ pose_model, POSE_DEV, POSE_ON = _gpu_pose()
 if pose_model is None:
     pose_model = YOLO(str(BASE / MOD["pose"]), task="pose")
 log.info("[ok]  person model on the %s", POSE_ON)
+
+
+def pose_warm():
+    """Build the person model before the first camera frame. On the graphics card that takes ~20 s the first time (it
+    used to happen on the first frame: no pictures and no counting meanwhile); the result is kept in OV_CACHE."""
+    t = time.time()
+    real = None
+    try:
+        if POSE_DEV is not None and OV_CACHE is not None:
+            import openvino as ov
+            real = ov.Core
+
+            def cached_core(*a, **k):                      # ultralytics makes its own Core: give it the cache folder
+                c = real(*a, **k)
+                try:
+                    c.set_property({"CACHE_DIR": str(OV_CACHE)})
+                except Exception:  # noqa: BLE001
+                    pass
+                return c
+            ov.Core = cached_core
+        pose_track(np.zeros((int(CAM["height"]), int(CAM["width"]), 3), np.uint8))
+    except Exception as ex:  # noqa: BLE001
+        log.warning("person model warm-up failed: %s", str(ex)[:160])
+    finally:
+        if real is not None:
+            ov.Core = real
+    for trk in getattr(getattr(pose_model, "predictor", None), "trackers", None) or []:
+        trk.reset()                                        # the blank picture must not count as the first frame
+    timings.clear()
+    log.info("STARTUP person model ready (%.1fs)", time.time() - t)
 
 
 def pose_track(frame):
@@ -208,6 +255,12 @@ face_mp = gest_mp = movinet = ppe_model = gender_model = seg_model = None
 def load_optional():
     global face_mp, gest_mp, movinet, ppe_model, gender_model, seg_model, HM
     t = time.time()
+    load_identity()
+    if FACES is not None:                                   # build the face model now, not on the first visitor
+        try:
+            FACES.embed(np.full((112, 112, 3), 127, np.uint8), None, aligned=np.full((112, 112, 3), 127, np.uint8))
+        except Exception as ex:  # noqa: BLE001
+            log.warning("face model warm-up failed: %s", str(ex)[:120])
     if FEAT.get("face") and FEAT.get("actions", True):
         face_mp = try_load("MediaPipe Face", load_mp_face)
     if FEAT.get("gesture"):
@@ -236,10 +289,40 @@ def load_optional():
 
 
 # ------------------------------------------------------------------ camera
+class _Reopen(Exception):
+    pass
+
+
+def _reachable(url, timeout=4.0):
+    """Does the camera / recorder answer on its port at all? A plain connection: no login, so it can never lock us out."""
+    u = urllib.parse.urlsplit(url)
+    port = u.port or {"rtsp": 554, "rtsps": 322, "http": 80, "https": 443}.get(u.scheme)
+    if not u.hostname or not port or u.scheme in ("udp", "rtp"):
+        return True
+    try:
+        socket.create_connection((u.hostname, port), timeout=timeout).close()
+        return True
+    except OSError:
+        return False
+
+
 class Camera(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.frame, self.seq, self.error = None, 0, None
+        self.snap = (None, 0, 0.0)            # (frame, seq, time it arrived), always changed together
+        self.hw = False                       # video decoded on the graphics card
+        self.fails, self.good_since = 0, None # failed connections in a row; when the present stream began
+        self._hw_worked, self._hw_retry = False, 0.0
+
+    def _pause(self):
+        """Wait before the next connection: 3, 6, 12, 24, then 30 s, so an unreachable recorder (or one that refuses the
+        login) is not hammered. A stream that ran for 10 s starts again at 3."""
+        if self.good_since is not None and self.snap[2] - self.good_since >= 10:
+            self.fails = 0
+        self.good_since = None
+        self.fails += 1
+        return min(30.0, 3.0 * 2 ** min(self.fails - 1, 4))
 
     def run(self):
         rot = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(
@@ -253,10 +336,17 @@ class Camera(threading.Thread):
                     if rot is not None:
                         frame = cv2.rotate(frame, rot)
                     self.frame, self.seq, self.error = frame, self.seq + 1, None
+                    t = time.time()
+                    self.snap = (frame, self.seq, t)
+                    if self.good_since is None:
+                        self.good_since = t
+            except _Reopen:                                 # planned reconnect: no error, no pause
+                self.good_since = None
             except Exception as e:
                 self.error = f"camera: {e}"
-                log.error(self.error)
-                time.sleep(3)
+                wait = self._pause()
+                log.error("%s (next try in %.0f s)", self.error, wait)
+                time.sleep(wait)
 
     def _picam(self):
         from picamera2 import Picamera2
@@ -283,29 +373,42 @@ class Camera(threading.Thread):
                 raise RuntimeError("camera.secret missing (put the camera password in it)")
             url = url.replace("{password}", urllib.parse.quote(sec.read_text().strip(), safe=""))
         os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-        cap = None
-        if os.name == "nt" and str(MOD.get("accel", "auto")).lower() not in ("cpu", "off", "false", "0"):
-            # decode the video on the graphics card (D3D11): main stream 18 instead of 7 pictures/s, gaps 2 s instead of 10
-            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY])
-            if cap.isOpened():
-                hw = int(cap.get(cv2.CAP_PROP_HW_ACCELERATION))
-                if not getattr(self, "_hw_said", False):
-                    log.info("[ok]  camera video decoded on the %s", "graphics card" if hw > 1 else "processor")
-                    self._hw_said = True
-            else:
-                cap.release(); cap = None
-        if cap is None:
-            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
-        if not cap.isOpened():
-            raise RuntimeError("cannot open RTSP stream (check IP / password / camera online)")
+        if not _reachable(url):
+            raise RuntimeError("camera / recorder not reachable on the network")
+        # OpenCV's own limits are 30 s each: a dropped connection stood still for half a minute before we even noticed
+        limits = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, int(1000 * float(CAM.get("open_timeout_s", 8))),
+                  cv2.CAP_PROP_READ_TIMEOUT_MSEC, int(1000 * float(CAM.get("read_timeout_s", 5)))]
+        # Decode the video on the graphics card (D3D11): main stream 18 instead of 7 pictures/s, gaps 2 s instead of 10.
+        # ONE connection (one login) per try: after a failure the next try may use the processor instead - every second
+        # try when the graphics card never worked here, every third when it did (then the camera is the likely cause).
+        hw = os.name == "nt" and str(MOD.get("accel", "auto")).lower() not in ("cpu", "off", "false", "0") \
+            and self.fails % (3 if self._hw_worked else 2) != (2 if self._hw_worked else 1)
+        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG,
+                               ([cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY] if hw else []) + limits)
         try:
+            if not cap.isOpened():
+                if hw and self._hw_retry:                   # the planned return to the graphics card did not work: stop trying
+                    self._hw_worked, self._hw_retry = False, 0.0
+                raise RuntimeError("cannot open RTSP stream (check IP / password / camera online)")
+            on_gpu, first = hw and int(cap.get(cv2.CAP_PROP_HW_ACCELERATION)) > 1, True
+            back = time.time() + 300 if self._hw_worked and not hw else 0.0
             while True:
                 ok, f = cap.read()
                 if not ok or f is None:
-                    raise RuntimeError("RTSP stream ended")
+                    raise RuntimeError("RTSP stream ended" if not first else "RTSP stream opened but sent no picture")
+                if first:
+                    first = False
+                    if on_gpu:
+                        self._hw_worked, self._hw_retry = True, 0.0
+                    if self.hw != on_gpu or not getattr(self, "_hw_said", False):
+                        log.info("[ok]  camera video decoded on the %s", "graphics card" if on_gpu else "processor")
+                    self.hw, self._hw_said = on_gpu, True
                 if f.shape[1] != CAM["width"] or f.shape[0] != CAM["height"]:
                     f = cv2.resize(f, (CAM["width"], CAM["height"]))
                 yield f
+                if back and time.time() > back:             # on the processor after a camera fault: go back to the card
+                    self.fails, self._hw_retry = 0, time.time()
+                    raise _Reopen()
         finally:
             cap.release()
 
@@ -546,7 +649,7 @@ IDM_TRIED = False
 def load_identity():
     """Started on first use, so a table zone drawn later on the dashboard also gets identities."""
     global IDM, IDM_TRIED
-    if IDM_TRIED:
+    if IDM_TRIED:                                 # also while the start-up thread is still loading it: IDM is None then
         return IDM
     IDM_TRIED = True
     if not CFG.get("identity", {}).get("enabled", TBL.get("identify", True)) or \
@@ -571,19 +674,21 @@ def load_identity():
                         break
                 except Exception as e:
                     log.warning("view_pairs.yaml not read: %s", e)
-        IDM = IdentityManager(BASE, BASE / "identity_data", match=float(TBL.get("id_match", 0.70)), log=log,
+        m = IdentityManager(BASE, BASE / "identity_data", match=float(TBL.get("id_match", 0.70)), log=log,
                               shared_dir=shared, cam=BASE.name, roster_max=int(TBL.get("id_roster_max", 15)), seats=seats,
                               spot_match=float(TBL["id_spot_match"]) if TBL.get("id_spot_match") is not None else None,
                               faces=FACES)
         log.info("[ok]  identity list shared by room '%s' (%s)%s", room, shared,
                  f", {len(seats['seats'])} desks linked across cameras" if seats else "")
-        log.info("[ok]  identity (re-ID body+clothes%s, gender check) loaded", ", face" if IDM.face else "")
+        m.body.features(np.full((256, 128, 3), 127, np.uint8))     # first run is slow (the model is built): do it here
+        IDM = m
+        log.info("[ok]  identity (re-ID body+clothes%s, gender check) loaded", ", face" if m.face else "")
     except Exception as e:
         log.warning("[--]  identity NOT available: %s", e)
     return IDM
 stats = {"peak": 0, "unique": set(), "date": datetime.now().strftime("%Y-%m-%d")}
 lock = threading.Lock()
-latest_jpeg, fps_now, objects_now = None, 0.0, []
+fps_now, objects_now = 0.0, []
 objects_detail = []        # [{label, conf, box, id, zone}] from the last object pass
 obj_stats = {"seen": {}, "unique": {}, "date": stats["date"]}   # (label,id) -> hits ; label -> set(ids)
 timings = {}               # model -> smoothed inference ms
@@ -1551,6 +1656,46 @@ def _hires_work(img, frame, live):
         HIRES["busy"] = False
 
 
+VFACE = {"busy": False, "done": []}                # the same for faces from the video itself
+
+
+def _video_face_work(pid, part, frame, now):
+    try:
+        f = FACES.best_in(part, ALERTS.min_face)
+        if f is not None:
+            good, info = FACES.quality(part, f)
+            VFACE["done"].append((pid, part, f, frame, now, good, info, FACES.embed(part, f) if good else None))
+    except Exception as e:  # noqa: BLE001
+        log.warning("face check failed: %s", e)
+    finally:
+        VFACE["busy"] = False
+
+
+def video_face(frame, seen, frame_no, now):
+    """One face check per frame from the video, round robin: what alerts.face_step does, but the face models run in a
+    background thread (0.1-0.6 s each: the loop, and so the counting, stood still that long)."""
+    while VFACE["done"]:
+        pid, part, f, at_frame, t, good, info, vec = VFACE["done"].pop(0)
+        q = people.get(pid)
+        if q is not None and not (good and vec is None):
+            ALERTS.face_sample(q, part, f, at_frame, t, vec=vec, good=good, info=info)
+    if not seen or VFACE["busy"] or ALERTS.faces is None or not ALERTS.on["unknown_person"]:
+        return
+    q = people[seen[frame_no % len(seen)]]
+    st = ALERTS._st(q)
+    if q.hits < SCH.get("confirm_frames", 3) or st["name"] or st["sent"] or now - st["t"] < ALERTS.face_every:
+        return
+    st["t"] = now
+    x1, y1, x2, y2 = [int(v) for v in q.box]
+    hh = y2 - y1
+    part = frame[max(0, y1 - hh // 10):max(0, y1) + max(1, hh // 2), max(0, x1):max(x1 + 1, x2)]
+    if not part.size:
+        return
+    VFACE["busy"] = True
+    # copies: draw() paints boxes on this frame afterwards
+    threading.Thread(target=_video_face_work, args=(q.id, part.copy(), frame.copy(), now), daemon=True, name="video-face").start()
+
+
 def hires_faces(frame, seen, now):
     """Ask for a full-resolution snapshot while someone in view still needs a face check (no name yet, or the identity
     list has few faces of them); a new snapshot goes to the background worker; its results are applied here."""
@@ -1605,17 +1750,87 @@ def object_counts(det):
     return Counter(d["label"] for d in det)
 
 
+# ------------------------------------------------------------------ live picture
+VIEW_LATE_S = 0.4          # the analysis is this far behind: show the newest camera picture instead
+VIEW_LOST_S = 3.0          # nothing from the camera for this long: say so on the picture
+VIEW_LIVE_EVERY = 0.09     # such in-between pictures at most ~11 a second
+
+
+class LiveView:
+    """The picture people watch (/view.jpg, /video). Normally the last analysed frame. When the analysis falls behind it is
+    the newest camera frame with the present boxes, so the video never stands still while pictures arrive; when the camera
+    itself stops, the last picture is dimmed and says so. Encoded only when somebody looks, once per picture."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.done = None               # (picture with boxes, camera seq, time finished) from the analysis
+        self.jpg, self.key, self.seq, self.made = None, None, -1, 0.0
+
+    def analysed(self, img, seq):
+        self.done = (img, seq, time.time())
+
+    def _encode(self, img, key, seq):
+        self.jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+        self.key, self.seq, self.made = key, seq, time.time()
+        return self.jpg
+
+    @staticmethod
+    def _lost(frame, age):
+        img = cv2.convertScaleAbs(frame, alpha=0.45)
+        h, w = img.shape[:2]
+        k = w / 1280
+        n = int(age)
+        ago = f"{n} s" if n < 120 else f"{n // 60} min" if n < 7200 else f"{n // 3600} h"
+        cv2.rectangle(img, (0, h // 2 - int(60 * k)), (w, h // 2 + int(60 * k)), (0, 0, 170), -1)
+        for text, size, y in (("Camera reconnecting...", 1.3, -10), (f"last picture {ago} ago", 0.9, 35)):
+            tw = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, size * k, max(1, round(2 * k)))[0][0]
+            cv2.putText(img, text, ((w - tw) // 2, h // 2 + int(y * k)), cv2.FONT_HERSHEY_SIMPLEX, size * k,
+                        (255, 255, 255), max(1, round(2 * k)), cv2.LINE_AA)
+        return img
+
+    def jpeg(self, cam):
+        frame, seq, t = cam.snap
+        if frame is None:
+            return None
+        with self.lock:                                    # one viewer makes the picture, the others get the same one
+            now = time.time()
+            if now - t > VIEW_LOST_S:
+                key = ("lost", seq, int(now - t))
+                return self.jpg if key == self.key else self._encode(self._lost(frame, now - t), key, seq)
+            done = self.done
+            # never back in time: once a newer camera picture was shown, an analysed older one is skipped
+            if done is not None and done[1] >= self.seq and (now - done[2] <= VIEW_LATE_S or seq <= done[1]):
+                key = ("ai", done[1])
+                return self.jpg if key == self.key else self._encode(done[0], key, done[1])
+            if self.jpg is not None and self.key[0] != "lost" and (seq <= self.seq or now - self.made < VIEW_LIVE_EVERY):
+                return self.jpg
+            if not lock.acquire(timeout=0.05):             # the analysis is writing the people list just now
+                if self.jpg is not None and self.key[0] != "lost":
+                    return self.jpg                        # a picture without boxes would flicker
+                return self._encode(frame, ("raw", seq), seq)
+            try:
+                img = draw(frame.copy(), objects_now)
+            finally:
+                lock.release()
+            return self._encode(img, ("live", seq), seq)
+
+
+VIEW = LiveView()
+
+
 # ------------------------------------------------------------------ main loop
 def analysis_loop(cam):
-    global latest_jpeg, fps_now, objects_now, latest_raw, objects_detail, latest_raw_jpeg
+    global fps_now, objects_now, latest_raw, objects_detail, latest_raw_jpeg
     frame_no, rr, last_seq, t_fps, n_fps = 0, 0, -1, time.time(), 0
     motion_prev, last_pose_t, last_view_t = None, 0.0, 0.0
     perf = {"t": time.time(), "n": 0, "gap": 0.0, "last": None, "busy": 0.0, "skip": 0}
+    pose_warm()
     while True:
-        if cam.frame is None or cam.seq == last_seq:
+        newest, seq, _ = cam.snap
+        if newest is None or seq == last_seq:
             time.sleep(0.01)
             continue
-        last_seq, frame = cam.seq, cam.frame.copy()
+        last_seq, frame = seq, newest.copy()
         latest_raw = frame.copy()
         now = loop_start = time.time()
         if TMON is not None and frame_no % 5 == 0:
@@ -1636,7 +1851,7 @@ def analysis_loop(cam):
                 if now - last_view_t >= 0.2:
                     with lock:
                         view = draw(frame, objects_now)
-                    latest_jpeg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+                    VIEW.analysed(view, seq)
                     last_view_t = now
                 perf["skip"] += 1
                 perf["last"] = loop_start
@@ -1764,10 +1979,8 @@ def analysis_loop(cam):
                         ALERTS.fall_step(people[pid], frame, now)
                 if SNAP is not None and not SNAP.disabled:  # sharp faces from the full-resolution snapshot
                     hires_faces(frame, seen, now)
-                elif seen:                                 # else one face check per frame from the video, round robin
-                    q = people[seen[frame_no % len(seen)]]
-                    if q.hits >= SCH.get("confirm_frames", 3):
-                        ALERTS.face_step(q, frame, now)
+                else:                                      # else one face check per frame from the video, round robin
+                    video_face(frame, seen, frame_no, now)
                 ALERTS.safety_step(frame, seen, now)
             except Exception as e:
                 log.warning("notifications failed: %s", e)
@@ -1818,7 +2031,7 @@ def analysis_loop(cam):
                     log.info("LEAVE  person #%d (was here %ds)", pid, now - p.first)
                     event_log("leave", p, f"{int(now - p.first)}s")
             view = draw(frame, objects_now)
-        latest_jpeg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+        VIEW.analysed(view, seq)
         frame_no += 1
         perf["n"] += 1
         perf["busy"] += time.time() - loop_start
@@ -1976,7 +2189,7 @@ def record_loop(seconds, fps):
                     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
                 writer.write(f)
                 REC["frames"] += 1
-                jpg = latest_jpeg                       # what the Pi draws: zones, table state, boxes, people
+                jpg = VIEW.jpeg(cam)                    # what the Pi draws: zones, table state, boxes, people
                 if jpg is not None:
                     a = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
                     if a is not None:
@@ -2037,7 +2250,7 @@ def frame_jpg():
 @app.route("/view.jpg")
 def view_jpg():
     """Latest AI view (with boxes and labels) as one picture: the edge app relays these to the website."""
-    jpg = latest_jpeg
+    jpg = VIEW.jpeg(cam)
     if jpg is None:
         return Response(status=503)
     return Response(jpg, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -2079,7 +2292,7 @@ def video():
     def gen():
         last = None
         while True:
-            jpg = latest_jpeg
+            jpg = VIEW.jpeg(cam)
             if jpg is not None and jpg is not last:          # only send new frames
                 last = jpg
                 yield (b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
@@ -2126,6 +2339,14 @@ def face_image(name):
     return send_from_directory(ALERTS.face_dir, name, mimetype="image/jpeg")
 
 
+def accel_status():
+    """Where each model runs, for the sidebar: "GPU" | "CPU", None when it is not loaded."""
+    dev = lambda o, a: None if o is None else str(getattr(o, a, None) or "CPU").upper().split(".")[0]  # noqa: E731
+    return {"person": "GPU" if str(POSE_DEV or "").startswith("xpu") else "CPU", "face": dev(FACES, "device"),
+            "face_find": dev(FACES, "det_device"), "body": dev(IDM.body if IDM is not None else None, "device"),
+            "video": None if cam.snap[0] is None else "GPU" if cam.hw else "CPU"}
+
+
 @app.route("/api/cabin")
 def api():
     now = time.time()
@@ -2140,6 +2361,7 @@ def api():
         return jsonify(
             time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), in_cabin=len(act), peak_today=stats["peak"],
             visitors_today=len(stats["unique"]), fps=round(fps_now, 1), camera_error=cam.error,
+            frame_age_s=round(now - cam.snap[2], 1) if cam.snap[2] else None, accel=accel_status(),
             recent_in=[{"id": ev["id"], "t": ev["t"], "at": datetime.fromtimestamp(ev["t"]).strftime("%H:%M:%S"), "pid": ev["pid"],
                         "line_name": ev["line_name"], "photo": ev["jpg"] is not None,
                         "name": getattr(people.get(ev["pid"]), "staff_name", None)}
