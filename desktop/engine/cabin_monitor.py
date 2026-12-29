@@ -829,6 +829,59 @@ CNT_DEPTH = float(CNT.get("min_depth", 0.03))     # how far on the old side the 
 CNT_NEAR = float(CNT.get("door_near", 0.15))      # "seen" only for people first seen this close to a line (came from the door)
 
 
+GATE_MARGIN = float(CNT.get("gate_margin", 0.012))  # dead band around each line of a gate (all lines must be passed anyway)
+GATE_ENDS = float(CNT.get("gate_ends", 0.3))        # drawn by hand, so a little beside the lines' ends still counts
+GATE_JUMP = float(CNT.get("gate_jump", 0.2))        # feet further away than this within half a second: not a walk
+
+
+def gate_lines(l):
+    """A counting line with its check lines, each as (line, sign): sign x side = +1 on the inside, however the check
+    line was drawn. Only the line itself when it has no check lines."""
+    (ax, ay), (bx, by) = l["a"], l["b"]
+    s0 = int(l.get("in", 1))
+    out = [(l, s0)]
+    for c in l.get("checks") or []:
+        if len(c.get("a") or []) == 2 and len(c.get("b") or []) == 2:
+            (cx, cy), (dx, dy) = c["a"], c["b"]
+            if math.hypot(dx - cx, dy - cy) < 0.02:       # both ends dragged together: not a line
+                continue
+            same = (bx - ax) * (dx - cx) + (by - ay) * (dy - cy) >= 0      # drawn the same way round as the line
+            out.append((c, s0 if same else -s0))
+    return out
+
+
+def gate_cross(p, i, l, x, y, now):
+    """Counting line with check lines: "in" / "out" once the person went from beyond ALL lines on one side to beyond
+    ALL lines on the other side, passing between the lines' ends. Turning back half way, swaying on a line, or feet
+    that jump (partly hidden body, two people swapping numbers) count nothing."""
+    g = p.__dict__.setdefault("cnt_gate", {}).setdefault(i, {"side": {}, "zone": None, "beside": False, "at": None,
+                                                             "pts": deque(maxlen=3)})
+    g["pts"].append((x, y))
+    if len(g["pts"]) < 3:
+        return None
+    x, y = sorted(q[0] for q in g["pts"])[1], sorted(q[1] for q in g["pts"])[1]    # middle of the last 3: one odd sighting is ignored
+    last, g["at"] = g["at"], (x, y, now)
+    if last and now - last[2] < 0.5 and math.hypot(x - last[0], y - last[1]) > GATE_JUMP:
+        g["side"], g["zone"], g["beside"] = {}, None, False               # start again from where the feet are now
+    lines = gate_lines(l)
+    for k, (c, sign) in enumerate(lines):
+        d, t = line_side(c, x, y)
+        side, old = (1 if d * sign > 0 else -1), g["side"].get(k)
+        if side == old or abs(d) < GATE_MARGIN:
+            continue
+        g["side"][k] = side
+        if old is not None and not -GATE_ENDS <= t <= 1 + GATE_ENDS:       # walked around the end of the line
+            g["beside"] = True
+    sides = set(g["side"].values())
+    if len(g["side"]) < len(lines) or len(sides) != 1:
+        return None                                                         # between the lines
+    zone, before, beside = sides.pop(), g["zone"], g["beside"]
+    g["zone"], g["beside"] = zone, False
+    if before is None or zone == before or beside:
+        return None
+    return "in" if zone == 1 else "out"
+
+
 def count_cross(p, x, y, now, frame=None):
     sides = p.__dict__.setdefault("cnt_side", {})
     far = p.__dict__.setdefault("cnt_far", {})        # deepest point reached on the current side, per line
@@ -836,6 +889,11 @@ def count_cross(p, x, y, now, frame=None):
     if getattr(p, "first_xy", None) is None:
         p.first_xy = (x, y)
     for i, l in enumerate(CNT_LINES):
+        if l.get("checks"):
+            way = gate_cross(p, i, l, x, y, now)
+            if way:                               # all lines crossed: a real walk, so the same person may count again
+                count_way(p, i, l, way, now, frame)
+            continue
         d, t = line_side(l, x, y)
         if t < -CNT_ENDS or t > 1 + CNT_ENDS:                  # far beside the line: not crossing it
             continue
@@ -850,28 +908,49 @@ def count_cross(p, x, y, now, frame=None):
             continue
         if abs(d) < CNT_MARGIN:                                # on the line (jitter): no change
             continue
-        was_deep = far.get(i, 0.0) >= CNT_DEPTH or not p.trail or len(p.trail) <= 2
+        deep = far.get(i, 0.0) >= CNT_DEPTH
+        was_deep, came_far = deep or not p.trail or len(p.trail) <= 2, far.get(i, 0.0)
         sides[i], far[i] = side, abs(d)
         way = "in" if side == int(l.get("in", 1)) else "out"
+        # counted on the very first glimpse at the line, and now walking the other way: that glimpse was wrong (body
+        # partly hidden, feet in the wrong place). Take the wrong one back.
+        wrong = [e for e in cnt_pending if e["p"] is p and e.get("weak") and now - e["t"] < 3 and e["dir"] != way
+                 and e["line"] == str(l.get("id") or i)]
+        for e in wrong:
+            cnt_pending.remove(e)
+            far[i] = max(far[i], CNT_DEPTH)       # if they do cross after all, that counts
+            done.discard(e["dir"])
+            if e["dir"] == "in":
+                p.came_in = False
+                for ev in [ev for ev in recent_in if ev["id"] == e["rid"]]:
+                    recent_in.remove(ev)
+            log.info("COUNT  person #%d: %s taken back, walked the other way", p.id, e["dir"].upper())
+        if wrong and came_far < 2 * CNT_DEPTH:                 # only swaying at the line: nothing happened yet
+            continue
         # standing on the line and swaying, or walking back and forth near it, is not a crossing:
         # the person must have been clearly on the other side, and each direction counts once per person
         if not was_deep or way in done:
             continue
-        done.add(way)
-        if way == "out" and not CFG.get("count_out", True):  # only people coming in are recorded
-            continue
-        if way == "in" and not CFG.get("count_in", True):    # an OUT camera records only people going out
-            continue
-        line_id, jpg = str(l.get("id") or i), count_photos(p, frame)
-        rid = "%d-%d-%s-%s" % (int(now * 1000), p.id, line_id, way)
-        cnt_pending.append({"t": now, "line": line_id, "line_name": str(l.get("name") or ""), "dir": way, "p": p,
-                            "jpg": jpg, "rid": rid})
-        if way == "in":
-            p.came_in = True                      # one entry per person: the "came in" replaces their "seen"
-            seen_pending.pop(p.id, None)
-            recent_in.append({"id": rid, "t": now, "pid": p.id, "line_name": str(l.get("name") or ""),
-                              "jpg": jpg[0] if jpg else None})
-        log.info("COUNT  person #%d went %s (%s)", p.id, way.upper(), l.get("name") or "line %d" % (i + 1))
+        count_way(p, i, l, way, now, frame, weak=not deep)
+
+
+def count_way(p, i, l, way, now, frame, weak=False):
+    """Person p crossed line i: way = "in" / "out". weak: judged from the first two sightings only."""
+    p.cnt_done.add(way)
+    if way == "out" and not CFG.get("count_out", True):  # only people coming in are recorded
+        return
+    if way == "in" and not CFG.get("count_in", True):    # an OUT camera records only people going out
+        return
+    line_id, jpg = str(l.get("id") or i), count_photos(p, frame)
+    rid = "%d-%d-%s-%s" % (int(now * 1000), p.id, line_id, way)
+    cnt_pending.append({"t": now, "line": line_id, "line_name": str(l.get("name") or ""), "dir": way, "p": p,
+                        "jpg": jpg, "rid": rid, "weak": weak})
+    if way == "in":
+        p.came_in = True                      # one entry per person: the "came in" replaces their "seen"
+        seen_pending.pop(p.id, None)
+        recent_in.append({"id": rid, "t": now, "pid": p.id, "line_name": str(l.get("name") or ""),
+                          "jpg": jpg[0] if jpg else None})
+    log.info("COUNT  person #%d went %s (%s)", p.id, way.upper(), l.get("name") or "line %d" % (i + 1))
 
 
 def count_photos(p, frame):
@@ -886,7 +965,7 @@ def count_photos(p, frame):
     if cx2 - cx1 < 8 or cy2 - cy1 < 8:
         return None
     crop = frame[cy1:cy2, cx1:cx2]
-    k = 640.0 / w if w > 640 else 1.0
+    k = 960.0 / w if w > 960 else 1.0
     full = cv2.resize(frame, (int(w * k), int(h * k))) if k < 1 else frame
     return (cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes(),
             cv2.imencode(".jpg", full, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes())
@@ -1017,7 +1096,7 @@ def seen_step(p, frame, now):
             or p.id in seen_pending:
         return
     fx, fy = float(p.box[0] + p.box[2]) / 2 / frame.shape[1], float(p.box[3]) / frame.shape[0]   # feet
-    if not inside_area(fx, fy):
+    if not inside_area(fx, fy) or any(g["zone"] != 1 for g in getattr(p, "cnt_gate", {}).values()):   # or still between check lines
         return
     # only someone who came in through the door (first seen near a counting line) and walked in: people already inside,
     # walking around the room, are not listed again and again
@@ -1048,7 +1127,7 @@ def seen_flush(now):
             if jpg:
                 (CNT_DIR / (rec["id"] + ".jpg")).write_bytes(jpg[0])
                 (CNT_DIR / (rec["id"] + "_f.jpg")).write_bytes(jpg[1])
-                rec["photo"] = True
+                rec["photo"] = rec["same"] = True      # same: both pictures are of one moment
             with (CNT_DIR / ("%s.jsonl" % at.strftime("%Y%m%d"))).open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
             log.info("SEEN   person #%d%s", pid, " (%s)" % name if name else "")
@@ -1069,6 +1148,9 @@ def count_flush(now):
                     recent_in.remove(ev)          # not a real person: take it off the live "came in" too
             continue
         name = getattr(e["p"], "staff_name", None)
+        if e.get("weak") and now - e["t"] < 3:    # may still turn out to be a wrong first glimpse (count_cross)
+            keep.append(e)
+            continue
         if not name and now - e["t"] < CNT_WAIT:
             keep.append(e)
             continue
@@ -1079,11 +1161,11 @@ def count_flush(now):
             CNT_DIR.mkdir(exist_ok=True)
             best = getattr(e["p"], "photo_jpg", None)
             if best and getattr(e["p"], "photo_score", 0) >= 1000:    # the person's face photo beats the crossing moment
-                e["jpg"] = (best[0], e["jpg"][1] if e.get("jpg") else best[1])
+                e["jpg"] = best           # both pictures of that same moment: the person, and the whole camera view
             if e.get("jpg"):          # pictures first: the app imports the record once its line is there
                 (CNT_DIR / (rec["id"] + ".jpg")).write_bytes(e["jpg"][0])
                 (CNT_DIR / (rec["id"] + "_f.jpg")).write_bytes(e["jpg"][1])
-                rec["photo"] = True
+                rec["photo"] = rec["same"] = True      # same: both pictures are of one moment
             with (CNT_DIR / ("%s.jsonl" % at.strftime("%Y%m%d"))).open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
         except OSError as ex:
@@ -1678,7 +1760,7 @@ def video_face(frame, seen, frame_no, now):
         pid, part, f, at_frame, t, good, info, vec = VFACE["done"].pop(0)
         q = people.get(pid)
         if q is not None and not (good and vec is None):
-            ALERTS.face_sample(q, part, f, at_frame, t, vec=vec, good=good, info=info)
+            ALERTS.face_sample(q, part, f, at_frame, t, vec=vec, good=good, info=info, scene=at_frame)
     if not seen or VFACE["busy"] or ALERTS.faces is None or not ALERTS.on["unknown_person"]:
         return
     q = people[seen[frame_no % len(seen)]]
@@ -1706,7 +1788,7 @@ def hires_faces(frame, seen, now):
             q = people.get(pid)
             if q is None:
                 continue
-            ALERTS.face_sample(q, img, f, at_frame, now, vec=vec, good=good, info=info)
+            ALERTS.face_sample(q, img, f, at_frame, now, vec=vec, good=good, info=info, scene=img)
             if good and vec is not None and IDM is not None:
                 IDM.add_face(pid, vec, now)
     confirm = SCH.get("confirm_frames", 3)

@@ -289,12 +289,13 @@ class Alerts:
         crop = frame[max(0, y1 - hh // 10):max(0, y1) + max(1, hh // 2), max(0, x1):max(x1 + 1, x2)]
         f = self.faces.best_in(crop, self.min_face) if crop.size else None
         if f is not None:
-            self.face_sample(p, crop, f, frame, now)
+            self.face_sample(p, crop, f, frame, now, scene=frame)
 
     @staticmethod
     def _st(p):
         return p.__dict__.setdefault("_face", {"t": 0.0, "vecs": [], "seen": 0, "name": None, "score": None, "sent": False,
-                                               "photos": [], "ver": -1, "alerted": False})  # photos: [(quality, crop, info, vec)]
+                                               "photos": [], "ver": -1, "alerted": False,
+                                               "pn": 0, "saved": set()})  # photos: [(quality, crop, info, vec, scene, number)]
 
     def wants_face(self, p):
         """Does this person still need a face check (no name yet; or called "not staff" before the staff list changed)?"""
@@ -305,9 +306,10 @@ class Alerts:
         st = self._st(p)
         return not st["name"] and (not st["sent"] or st["ver"] != self.staff_ver)
 
-    def face_sample(self, p, img, face, alert_frame, now, vec=None, good=None, info=None):
+    def face_sample(self, p, img, face, alert_frame, now, vec=None, good=None, info=None, scene=None):
         """One face of person p (found in `img`: a full-resolution snapshot or a video crop). Only good faces (big,
-        sharp, frontal) count; several of them together decide the name, or that the person is not staff."""
+        sharp, frontal) count; several of them together decide the name, or that the person is not staff.
+        scene: the whole camera picture this very face was found in (opens when the face photo is clicked)."""
         if self.faces is None:
             return
         st = self._st(p)
@@ -320,7 +322,7 @@ class Alerts:
         if vec is None:
             return
         st["vecs"] = (st["vecs"] + [vec])[-10:]
-        if self._keep_photo(st, img, face, info, vec):     # a new, different good photo of this person
+        if self._keep_photo(st, img, face, info, vec, img if scene is None else scene):     # a new, different good photo of this person
             self._save_face(p, st, now)
         if now - getattr(self, "_staff_checked", 0) > 30:
             self._staff_checked = now
@@ -354,39 +356,55 @@ class Alerts:
 
     MAX_PHOTOS = 6
 
-    def _keep_photo(self, st, img, face, info, vec):
+    def _keep_photo(self, st, img, face, info, vec, scene):
         """Keep up to MAX_PHOTOS good photos of a person, each a bit different (another angle / moment): together they
         enrol the person far better than one photo. Returns True when the set changed."""
         q = face.size * face.score * (1 - min(1.0, info["yaw"]))
         ph = st["photos"]
-        if any(float(vec @ v) > 0.92 for _, _, _, v in ph):          # nearly the same photo as one already kept
+        if any(float(vec @ v) > 0.92 for _, _, _, v, _, _ in ph):          # nearly the same photo as one already kept
             return False
         crop = self.faces.face_crop(img, face)
         if crop is None:
             return False
-        if len(ph) < self.MAX_PHOTOS:
-            ph.append((q, crop, info, vec))
-        else:
+        if len(ph) >= self.MAX_PHOTOS:
             worst = min(range(len(ph)), key=lambda i: ph[i][0])
             if q <= ph[worst][0]:
                 return False
-            ph[worst] = (q, crop, info, vec)
+            del ph[worst]
+        # every photo keeps its own number for good: a better photo never overwrites the file of another one
+        ph.append((q, crop, info, vec, self._scene_jpg(scene), st["pn"]))
+        st["pn"] += 1
         ph.sort(key=lambda x: -x[0])
         return True
 
+    @staticmethod
+    def _scene_jpg(scene, width=960):
+        """The whole camera picture as JPEG (about 90 KB), encoded at once: the frame may be drawn on later."""
+        h, w = scene.shape[:2]
+        if w > width:
+            scene = cv2.resize(scene, (width, int(h * width / w)), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", scene, [cv2.IMWRITE_JPEG_QUALITY, 78])
+        return buf.tobytes() if ok else None
+
     def _save_face(self, p, st, now):
         """The person's face photos -> faces/<day>-<camera>-<track>-<n>.jpg + one .json (with the person's face template,
-        so the website can group photos of the same person seen by several cameras / visits) for "who is this?"."""
+        so the website can group photos of the same person seen by several cameras / visits) for "who is this?".
+        <photo>_f.jpg is the whole camera picture of that same moment."""
         if not st["photos"]:
             return
-        fid = f"{datetime.now().strftime('%Y%m%d')}-{self.cam_key}-{p.id}"
+        # with the time of the first photo: person numbers start again (app restarted), older photos must stay as they are
+        fid = st.setdefault("fid", f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{self.cam_key}-{p.id}")
         try:
             names = []
-            for k, (_, crop, _, _) in enumerate(st["photos"]):
-                cv2.imwrite(str(self.face_dir / f"{fid}-{k}.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            for _, crop, _, _, scene, k in st["photos"]:
+                if k not in st["saved"]:
+                    if scene:                    # first the scene: the app imports both once the .json names the photo
+                        (self.face_dir / f"{fid}-{k}_f.jpg").write_bytes(scene)
+                    if cv2.imwrite(str(self.face_dir / f"{fid}-{k}.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 90]):
+                        st["saved"].add(k)       # not written (disk full...): tried again at the next save
                 names.append(f"{fid}-{k}.jpg")
             info = st["photos"][0][2]
-            tpl = self.faces.template([v for _, _, _, v in st["photos"]])
+            tpl = self.faces.template([v for _, _, _, v, _, _ in st["photos"]])
             rec = {"id": fid, "camera": self.cam, "person_no": getattr(p, "person_no", None), "ts": now,
                    "at": datetime.now().astimezone().isoformat(timespec="seconds"), "image": names[0], "photos": names,
                    "vec": [round(float(x), 4) for x in tpl], "model": self.faces.kind,

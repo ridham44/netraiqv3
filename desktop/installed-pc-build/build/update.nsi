@@ -43,6 +43,15 @@ Function .onInit
   IfFileExists "$INSTDIR\${EXE}" +3
     MessageBox MB_ICONSTOP "${SHOWNAME} is not installed on this PC. Install it first with the full installer." /SD IDOK
     Abort
+!ifdef NEEDS
+  ; small update: leaves out the big AI files an earlier update already installed, so stop if they are missing
+  IfFileExists "$INSTDIR\resources\engine\models\face\auraface_fp16.onnx" 0 needs_missing
+  IfFileExists "$INSTDIR\resources\python\Lib\site-packages\openvino\__init__.py" needs_ok 0
+needs_missing:
+    MessageBox MB_ICONSTOP "This small update needs ${NEEDS} on this PC first. Install ${NEEDS}, then run this update again. Nothing was changed." /SD IDOK
+    Abort
+needs_ok:
+!endif
 FunctionEnd
 
 Section "Update"
