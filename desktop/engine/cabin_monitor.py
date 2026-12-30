@@ -193,10 +193,13 @@ def pose_warm():
     log.info("STARTUP person model ready (%.1fs)", time.time() - t)
 
 
+TRACKER = None                         # another tracker file (door cameras, see door_tracker)
+
+
 def pose_track(frame):
     """Person detection + tracking; falls back to the processor model for good if the graphics card fails."""
     global pose_model, POSE_DEV, POSE_ON
-    kw = dict(persist=True, tracker=str(BASE / "tracker.yaml"), imgsz=MOD["imgsz"], conf=MOD["person_conf"], classes=[0],
+    kw = dict(persist=True, tracker=TRACKER or str(BASE / "tracker.yaml"), imgsz=MOD["imgsz"], conf=MOD["person_conf"], classes=[0],
               verbose=False)
     if POSE_DEV is None:
         return pose_model.track(frame, **kw)[0]
@@ -892,6 +895,22 @@ CNT_MARGIN = float(CNT.get("margin", 0.02))       # dead band around the line (f
 CNT_WAIT = float(CNT.get("name_wait_s", 8))
 CNT_ENDS = float(CNT.get("ends", 0.2))           # also count a little beside the line's ends (part of its length)
 CNT_CONFIRM = int(CNT.get("confirm_frames", 2))  # sightings before a crossing counts (people pass a door quickly)
+
+
+def door_tracker():
+    """At a door the tracker may remember a lost person only for a moment (it knows places, not people, and gave their
+    number to the next one in the doorway). Later returns are for reidentify(), which looks at the clothes."""
+    try:
+        t = (BASE / "tracker.yaml").read_text(encoding="utf-8")
+        f = BASE / "tracker_door.yaml"
+        f.write_text(re.sub(r"(?m)^track_buffer:\s*\d+", "track_buffer: 12", t), encoding="utf-8")
+        return str(f)
+    except OSError:
+        return None
+
+
+if CNT_LINES:
+    TRACKER = door_tracker()
 cnt_pending = []
 cnt_today = {"date": "", "in": 0, "out": 0}
 recent_in = deque(maxlen=20)       # people who just came in: shown live before their record is saved and imported
@@ -947,7 +966,8 @@ def gate_cross(p, i, l, x, y, now):
     ALL lines on the other side, passing between the lines' ends. Turning back half way, swaying on a line, or feet
     that jump (partly hidden body, two people swapping numbers) count nothing."""
     g = p.__dict__.setdefault("cnt_gate", {}).setdefault(i, {"side": {}, "zone": None, "beside": False, "at": None,
-                                                             "pts": deque(maxlen=3)})
+                                                             "pts": deque(maxlen=3), "passed": set(), "from": None,
+                                                             "start": (x, y) + head_xy(p) + (now,)})
     g["pts"].append((x, y))
     if len(g["pts"]) < 3:
         return None
@@ -955,6 +975,7 @@ def gate_cross(p, i, l, x, y, now):
     last, g["at"] = g["at"], (x, y, now)
     if last and now - last[2] < 0.5 and math.hypot(x - last[0], y - last[1]) > GATE_JUMP:
         g["side"], g["zone"], g["beside"] = {}, None, False               # start again from where the feet are now
+        g["passed"], g["from"], g["start"] = set(), None, None
     lines = gate_lines(l)
     for k, (c, sign) in enumerate(lines):
         d, t = line_side(c, x, y)
@@ -962,16 +983,86 @@ def gate_cross(p, i, l, x, y, now):
         if side == old or abs(d) < GATE_MARGIN:
             continue
         g["side"][k] = side
-        if old is not None and not -GATE_ENDS <= t <= 1 + GATE_ENDS:       # walked around the end of the line
-            g["beside"] = True
+        if old is not None:
+            g["passed"].add((k, side))
+            if g["from"] is None:                                           # over the first line: from now on pictures count
+                g["from"] = now
+                pics_from(p, now)
+            if not -GATE_ENDS <= t <= 1 + GATE_ENDS:                        # walked around the end of the line
+                g["beside"] = True
     sides = set(g["side"].values())
     if len(g["side"]) < len(lines) or len(sides) != 1:
         return None                                                         # between the lines
-    zone, before, beside = sides.pop(), g["zone"], g["beside"]
-    g["zone"], g["beside"] = zone, False
+    zone, before, beside, passed, start = sides.pop(), g["zone"], g["beside"], g["passed"], g["start"]
+    stepped = p.gate_from = g["from"]                                       # None: just standing on one side
+    if zone != before:
+        g["was"], g["turned"] = before, now
+    g["zone"], g["beside"], g["passed"], g["from"] = zone, False, set(), None
+    if before is None and start and now - start[4] >= 0.6 and not beside and len(lines) > 1 and len({k for k, sd in passed if sd == zone}) >= max(1, len(lines) - 1):
+        # first seen between the lines (behind somebody in a group) and then walked over all the others: a crossing too,
+        # when the head went along with the feet (feet alone move when a hidden body comes into view) and not at a glimpse
+        hx, hy = head_xy(p)
+        feet, head = math.hypot(x - start[0], y - start[1]), math.hypot(hx - start[2], hy - start[3])
+        if feet >= 0.08 and head >= 0.45 * feet:
+            return "in" if zone == 1 else "out"
     if before is None or zone == before or beside:
+        if zone == before and stepped is not None and now - getattr(p, "counted_at", 0.0) > PICS_FOR:
+            p.pic_from = None                                               # turned back: nobody crossed
         return None
     return "in" if zone == 1 else "out"
+
+
+def head_xy(p):
+    """The person's head in the picture, 0..1 (top middle of the body when no head point is sure)."""
+    if p.box is None or not FRAME_WH[0]:
+        return 0.0, 0.0
+    x, y, _ = head_of(p)
+    return x / FRAME_WH[0], y / FRAME_WH[1]
+
+
+FRAME_WH = [0, 0]                  # size of the analysed picture
+
+
+def head_of(p):
+    """(x, y, size) of the person's head in the picture: from nose, eyes and ears, else from the shoulders / the body."""
+    x1, y1, x2, y2 = [float(v) for v in p.box]
+    h = y2 - y1
+    sh = [p.kps[i] for i in (LSHO, RSHO) if p.kconf[i] >= 0.4]
+    size = 0.13 * h
+    if len(sh) == 2:
+        size = max(size, 0.5 * math.hypot(float(sh[0][0] - sh[1][0]), float(sh[0][1] - sh[1][1])))
+    size = min(size, 0.3 * h)
+    pts = [p.kps[i] for i in range(5) if p.kconf[i] >= 0.35]
+    if pts:
+        return float(np.mean([q[0] for q in pts])), float(np.mean([q[1] for q in pts])), size
+    return (float(np.mean([q[0] for q in sh])) if sh else (x1 + x2) / 2), y1 + 0.55 * size, size
+
+
+HEADS = deque(maxlen=60)           # (time, {person: head}) of the last seconds: whose face is it on a later snapshot
+
+
+def pics_from(p, now):
+    """The person steps over the (first) line now. Pictures from before it are of somebody who had not come in yet, maybe
+    never would: they are not used for this crossing, and not as face photos (the name may still come from them)."""
+    for e in cnt_pending:                                    # a crossing just before keeps the picture it has
+        if e["p"] is p:
+            cross_photo(e, now)
+    p.pic_from = now
+    p.photo_jpg, p.photo_score, p.photo_at, p.photo_hires, p.photo_want = None, -1.0, 0.0, False, None
+    if ALERTS is not None:
+        ALERTS.drop_photos(p)
+        ALERTS._st(p)["tries"] = 0
+
+
+def pics_ok(p, t):
+    """May a picture taken at time t be used for this person?"""
+    if not CNT_LINES:
+        return True
+    a = getattr(p, "pic_from", None)
+    return a is not None and a - 0.05 <= t <= max(a, getattr(p, "counted_at", 0.0)) + PICS_FOR
+
+
+PICS_FOR = 15.0                    # face photos are taken this long after the line
 
 
 def count_cross(p, x, y, now, frame=None):
@@ -990,6 +1081,13 @@ def count_cross(p, x, y, now, frame=None):
         if t < -CNT_ENDS or t > 1 + CNT_ENDS:                  # far beside the line: not crossing it
             continue
         side, old = (1 if d > 0 else -1), sides.get(i)
+        over = p.__dict__.setdefault("cnt_over", {})
+        if old is not None and abs(d) >= 0.003:                # stepping over the line: pictures count from here on
+            if side == old:
+                over.pop(i, None)
+            elif i not in over:
+                over[i] = now
+                pics_from(p, now)
         if old is None:
             # first sighting: take the side even close to the line (at a door people appear right at it)
             if abs(d) >= 0.003:
@@ -1004,6 +1102,7 @@ def count_cross(p, x, y, now, frame=None):
         was_deep, came_far = deep or not p.trail or len(p.trail) <= 2, far.get(i, 0.0)
         sides[i], far[i] = side, abs(d)
         way = "in" if side == int(l.get("in", 1)) else "out"
+        p.gate_from = over.pop(i, None)
         # counted on the very first glimpse at the line, and now walking the other way: that glimpse was wrong (body
         # partly hidden, feet in the wrong place). Take the wrong one back.
         wrong = [e for e in cnt_pending if e["p"] is p and e.get("weak") and now - e["t"] < 3 and e["dir"] != way
@@ -1033,10 +1132,15 @@ def count_way(p, i, l, way, now, frame, weak=False):
         return
     if way == "in" and not CFG.get("count_in", True):    # an OUT camera records only people going out
         return
+    p.counted_at = now
+    if getattr(p, "pic_from", None) is None:
+        pics_from(p, now)
     line_id, jpg = str(l.get("id") or i), count_photos(p, frame)
     rid = "%d-%d-%s-%s" % (int(now * 1000), p.id, line_id, way)
     cnt_pending.append({"t": now, "line": line_id, "line_name": str(l.get("name") or ""), "dir": way, "p": p,
-                        "jpg": jpg, "rid": rid, "weak": weak})
+                        "jpg": jpg, "rid": rid, "weak": weak, "from": getattr(p, "gate_from", None) or now})
+    if ALERTS is not None:
+        ALERTS.save_faces(p, now)             # counted: now their face photos may be kept
     if way == "in":
         p.came_in = True                      # one entry per person: the "came in" replaces their "seen"
         seen_pending.pop(p.id, None)
@@ -1069,6 +1173,8 @@ def face_score(p):
     if p.kps is None or p.kconf is None:
         return 0.0
     pts = [kp(p, i, .5) for i in (NOSE, LEYE, REYE)]
+    if pts[0] is not None and sum(q is None for q in pts) == 1:     # head bent down or turned: one eye is enough
+        return 1000.0 + 0.2 * head_of(p)[2]
     if any(q is None for q in pts):
         return 0.0
     return 1000.0 + math.hypot(float(pts[1][0] - pts[2][0]), float(pts[1][1] - pts[2][1]))   # any face beats no face
@@ -1093,29 +1199,42 @@ def hires_photos(img, box, fw, fh):
 _YUNET = None
 
 
-def face_portrait(img, box, fw, fh):
-    """Finds the face near the person's place in the full-resolution picture (they may have moved on since) and cuts
-    a head-and-shoulders portrait around it; None when no face is there."""
+def face_portrait(img, pid, fw, fh, asked):
+    """This person's face in the full-resolution picture (they and the people around them may have moved on since), cut as
+    a head-and-shoulders portrait; None when their face is not there. Never the face of somebody next to them."""
     global _YUNET
     H, W = img.shape[:2]
     sx, sy = W / float(fw), H / float(fh)
-    x1, y1, x2, y2 = box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy
-    bw, bh = x2 - x1, y2 - y1
-    rx1, ry1 = int(max(0, x1 - bw)), int(max(0, y1 - 0.5 * bh))          # room around: people keep walking
-    rx2, ry2 = int(min(W, x2 + bw)), int(min(H, y2 + 0.2 * bh))
+    hist = [(t, hs) for t, hs in HEADS if t >= asked - 1.5]
+    own = [hs[pid] for _, hs in hist if pid in hs]
+    if not own:
+        return None
+    r = 3.0 * max(q[2] for q in own)
+    rx1, ry1 = int(max(0, (min(q[0] for q in own) - r) * sx)), int(max(0, (min(q[1] for q in own) - r) * sy))
+    rx2, ry2 = int(min(W, (max(q[0] for q in own) + r) * sx)), int(min(H, (max(q[1] for q in own) + r) * sy))
     sub = img[ry1:ry2, rx1:rx2]
     if sub.shape[0] < 40 or sub.shape[1] < 40:
         return None
     if _YUNET is None:
-        _YUNET = cv2.FaceDetectorYN.create(str(BASE / "models/face/face_detection_yunet_2023mar.onnx"), "", (320, 320), 0.7, 0.3, 20)
-    k = min(1.0, 960.0 / max(sub.shape[:2]))
-    small = cv2.resize(sub, (int(sub.shape[1] * k), int(sub.shape[0] * k))) if k < 1 else sub
+        _YUNET = cv2.FaceDetectorYN.create(str(BASE / "models/face/face_detection_yunet_2023mar.onnx"), "", (320, 320), 0.6, 0.3, 20)
+    k = min(2.0, 960.0 / max(sub.shape[:2]))
+    small = cv2.resize(sub, (int(sub.shape[1] * k), int(sub.shape[0] * k)))
     _YUNET.setInputSize((small.shape[1], small.shape[0]))
     _, faces = _YUNET.detect(small)
     if faces is None or not len(faces):
         return None
-    f = max(faces, key=lambda q: q[14] * q[2] * q[3])                        # surest x biggest face
-    fx, fy, fw_, fh_ = rx1 + f[0] / k, ry1 + f[1] / k, f[2] / k, f[3] / k
+    got, _ = FC.match_heads([(rx1 + (f[0] + f[2] / 2) / k, ry1 + (f[1] + f[3] / 2) / k) for f in faces], hist, sx, sy)
+    if pid not in got:
+        return None
+    f = faces[got[pid]]
+    return portrait(img, (rx1 + f[0] / k, ry1 + f[1] / k, f[2] / k, f[3] / k))
+
+
+def portrait(img, face):
+    """Head and shoulders around a face (x, y, w, h), so the people next to them are not in the small picture, and the
+    whole camera view of that same moment, as JPEG."""
+    H, W = img.shape[:2]
+    fx, fy, fw_, fh_ = [float(v) for v in face]
     cx1, cy1 = int(max(0, fx - 1.2 * fw_)), int(max(0, fy - 0.8 * fh_))
     cx2, cy2 = int(min(W, fx + 2.2 * fw_)), int(min(H, fy + 3.6 * fh_))
     kf = 1280.0 / W if W > 1280 else 1.0
@@ -1130,34 +1249,37 @@ def _iou(a, b):
     return ix * iy / u if u > 0 else 0.0
 
 
-PHOTO_BEFORE, PHOTO_AFTER = float(CNT.get("photo_before_s", 3)), 3.0     # a crossing's photo: at most this long before / after it
+PHOTO_AFTER = 3.0                  # a crossing's photo: from the first line on, at most this long after the crossing
 
 
 def cross_photo(e, now):
-    """The picture of a crossing: the person's best face photo while they walked over the line(s), else the moment of the
-    crossing itself. Never one from long before it (standing at the door, or walking the other way)."""
+    """The picture of a crossing: the person's best face photo between the moment they stepped over the (first) line and a
+    few seconds after the crossing, else the crossing itself. Never one from before the line."""
     p = e["p"]
-    near = getattr(p, "photo_near", None)                    # (when, score, pictures) of the last few seconds
-    if near and -PHOTO_BEFORE <= near[0] - e["t"] <= PHOTO_AFTER and near[1] > e.get("face_score", 0):
-        e["face"], e["face_score"] = near[2], near[1]
-    best = getattr(p, "photo_score", 0)
-    if best >= 1000 and getattr(p, "photo_jpg", None) and -PHOTO_BEFORE <= getattr(p, "photo_at", 0) - e["t"] <= PHOTO_AFTER \
-            and (getattr(p, "photo_hires", False) or best >= e.get("face_score", 0)):
-        return p.photo_jpg                                   # cut from the full-resolution picture when there was one
+    at, score, jpg = getattr(p, "photo_at", 0.0), getattr(p, "photo_score", -1.0), getattr(p, "photo_jpg", None)
+    late = PHOTO_AFTER if score >= 2000 or ALERTS is None or ALERTS.faces is None else 0.3
+    if jpg and score >= 1000 and score > e.get("face_score", 0) and e.get("from", e["t"]) - 0.05 <= at <= e["t"] + late:
+        e["face"], e["face_score"], e["face_at"] = jpg, score, at
     return e.get("face") or e.get("jpg")
 
 
+def better_photo(p, score, now):
+    """Scores: below 1000 no face (size of the body); 1000 + distance of the eyes: body points of a face; 2000 + size: the
+    face check found this very person's face there."""
+    old = getattr(p, "photo_score", -1.0)
+    if old < 1000 or score // 1000 != old // 1000:
+        return score > old * 1.05 if old > 0 else True
+    return score % 1000 > (old % 1000) * 1.1 and now - getattr(p, "photo_at", 0.0) >= 0.3
+
+
 def photo_step(p, frame, now):
-    if p.box is None:
-        return
+    if p.box is None or not pics_ok(p, now):
+        return                                               # not over the line (yet): no picture
     fs = face_score(p)
     score = fs if fs else float((p.box[2] - p.box[0]) * (p.box[3] - p.box[1])) / 1e6
-    better = score > getattr(p, "photo_score", -1.0) * 1.05 and now - getattr(p, "photo_at", 0.0) >= 0.5
+    better = better_photo(p, score, now)
     if better:
         p.photo_jpg, p.photo_score, p.photo_at = count_photos(p, frame), score, now
-    near = getattr(p, "photo_near", None)
-    if fs and CNT_LINES and (near is None or now - near[0] > PHOTO_BEFORE or (score - 1000 > (near[1] - 1000) * 1.15 and now - near[0] >= 0.4)):   # 1000 + distance between the eyes
-        p.photo_near = (now, score, p.photo_jpg if better else count_photos(p, frame))
     want = getattr(p, "photo_want", None)
     # a full-resolution picture: at a better face moment, and once for anyone confirmed without one (a sharp body
     # photo beats the small video even when the face never shows)
@@ -1172,11 +1294,12 @@ def photo_step(p, frame, now):
             jpg, what = None, ""
             if t - want[0] < 15:
                 if want[4] or getattr(p, "photo_score", 0) >= 1000:              # wanted a face: find it there
-                    jpg, what = face_portrait(img, want[1], want[2], want[3]), "face"
+                    jpg, what = face_portrait(img, p.id, want[2], want[3], want[0]), "face"
                 elif _iou(want[1], [float(v) for v in p.box]) > 0.5:             # body photo: only if they stood still
                     jpg, what = hires_photos(img, want[1], want[2], want[3]), "body"
             if jpg:
-                p.photo_jpg, p.photo_hires = jpg, True
+                p.photo_jpg, p.photo_hires, p.photo_at = jpg, True, max(want[0], p.pic_from or 0.0) if CNT_LINES else want[0]
+                p.photo_score += 0.5                                             # the same face, sharper: take it
                 log.info("PHOTO  person #%d: sharp %s photo from the full-resolution picture", p.id, what)
             else:
                 log.info("PHOTO  person #%d: not in the full-resolution picture any more (%.1fs later); kept the video photo", p.id, t - want[0] if t else -1)
@@ -1216,6 +1339,11 @@ def seen_step(p, frame, now):
     near = any(abs(d) <= CNT_NEAR and -CNT_ENDS <= t <= 1 + CNT_ENDS for d, t in (line_side(l, x0, y0) for l in CNT_LINES))
     if near and math.hypot(fx - x0, fy - y0) >= 0.04:
         seen_pending[p.id] = {"t": now, "p": p}
+        if getattr(p, "pic_from", None) is None:           # listed: from now on their pictures count
+            pics_from(p, now)
+            p.photo_jpg, p.photo_at = count_photos(p, frame), now
+        if ALERTS is not None:
+            ALERTS.save_faces(p, now)
 
 
 def seen_flush(now):
@@ -1267,6 +1395,12 @@ def count_flush(now):
         if not name and now - e["t"] < CNT_WAIT:
             keep.append(e)
             continue
+        if name and now - e["t"] < 1.5 and now - e["p"].last < 1:      # still in view: the name may be put right
+            keep.append(e)
+            continue
+        if not name and ALERTS is not None:
+            ALERTS.last_chance(e["p"], now)
+            name = getattr(e["p"], "staff_name", None)
         at = datetime.fromtimestamp(e["t"])
         rec = {"id": e.get("rid") or "%d-%d-%s-%s" % (int(e["t"] * 1000), e["p"].id, e["line"], e["dir"]), "at": at.strftime("%Y-%m-%d %H:%M:%S"),
                "line": e["line"], "line_name": e["line_name"], "dir": e["dir"], "pid": e["p"].id, "name": name}
@@ -1531,20 +1665,230 @@ def iou(a, b):
     return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter + 1e-6)
 
 
-def reidentify(box, now):
-    """A new track ID close to where a confirmed person was recently lost is that same person.
-    At ~1.5 fps ByteTrack often loses people behind chairs/monitors and gives a new ID."""
+def look_of(frame, box, kps, kconf):
+    """Colours of the upper and lower clothes, as one list of shares: to tell people apart who stand close together."""
+    x1, y1, x2, y2 = [float(v) for v in box]
+    w, h = x2 - x1, y2 - y1
+    ok = lambda *ix: all(kconf[i] >= 0.4 for i in ix)
+    if ok(LSHO, RSHO, LHIP, RHIP):
+        px, py = [float(kps[i][0]) for i in (LSHO, RSHO, LHIP, RHIP)], [float(kps[i][1]) for i in (LSHO, RSHO, LHIP, RHIP)]
+        cx, half = sum(px) / 4, max(0.12 * w, 0.3 * (max(px) - min(px)))
+        parts = [(cx - half, min(py) + 0.1 * (max(py) - min(py)), cx + half, max(py))]
+        hx, hy = (px[2] + px[3]) / 2, (py[2] + py[3]) / 2
+    else:
+        parts = [(x1 + 0.3 * w, y1 + 0.2 * h, x2 - 0.3 * w, y1 + 0.48 * h)]
+        hx, hy = (x1 + x2) / 2, y1 + 0.55 * h
+    parts.append((hx - 0.15 * w, hy, hx + 0.15 * w, min(y2, hy + 0.25 * h)))
+    out = []
+    H, W = frame.shape[:2]
+    for a, b, c, d in parts:
+        patch = frame[int(max(0, b)):int(min(H, d)), int(max(0, a)):int(min(W, c))]
+        if patch.shape[0] < 6 or patch.shape[1] < 4:
+            return None
+        hsv = cv2.cvtColor(cv2.resize(patch, (24, 32), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
+        grey = hsv[..., 1] < 45                                  # white / grey / black: the hue says nothing
+        col = cv2.calcHist([hsv], [0, 2], (~grey).astype(np.uint8), [12, 3], [0, 180, 0, 256])
+        col = 0.5 * col + 0.25 * np.roll(col, 1, 0) + 0.25 * np.roll(col, -1, 0)         # a little softer: light changes
+        g = cv2.calcHist([hsv], [2], grey.astype(np.uint8), [6], [0, 256])
+        g = 0.6 * g + 0.2 * np.r_[g[:1], g[:-1]] + 0.2 * np.r_[g[1:], g[-1:]]
+        v = np.r_[col.ravel(), g.ravel()]
+        out.append(v / (v.sum() + 1e-6))
+    return np.sqrt(np.concatenate(out) / 2)
+
+
+def same_look(a, b):
+    """0 = different clothes .. 1 = the same; None when one of them was never seen well."""
+    return None if a is None or b is None else float(a @ b)
+
+
+def reidentify(box, now, look=None):
+    """A new track ID close to where a confirmed person was recently lost, with the same clothes, is that same person.
+    ByteTrack often loses people behind chairs / monitors / other people and gives a new ID. Without looking at the clothes
+    the next person through a door became the one before (30 Dec: two people's faces and names in one entry)."""
     best, best_score = None, 0.0
+    longest = min(RULES.get("reid_seconds", 20), 2.0 if CNT_LINES else 1e9)    # at a door it is the next person after that
     for q in people.values():
         gap = now - q.last
-        if q.box is None or gap <= 0 or gap > RULES.get("reid_seconds", 20) or q.hits < SCH.get("confirm_frames", 3):
+        if q.box is None or gap <= 0 or gap > longest or q.hits < SCH.get("confirm_frames", 3):
             continue
         w = max(1.0, q.box[2] - q.box[0])
         dist = math.hypot((box[0] + box[2] - q.box[0] - q.box[2]) / 2, (box[1] + box[3] - q.box[1] - q.box[3]) / 2) / w
-        score = iou(box, q.box) + max(0.0, 1 - dist) * 0.5
-        if (iou(box, q.box) >= 0.3 or dist < 0.5) and score > best_score:
-            best, best_score = q, score
+        near = iou(box, q.box)
+        like = same_look(look, getattr(q, "look", None))
+        if like is None and CNT_LINES and (gap > 1.0 or near < 0.5):
+            continue
+        if like is not None and like < (LOOK_SAME - 0.25 if not CNT_LINES else LOOK_SAME - 0.1 if gap < 0.6 and near >= 0.6 else LOOK_SAME):
+            continue
+        score = near + max(0.0, 1 - dist) * 0.5
+        # covered by somebody for a moment while walking on: a little further away, when the clothes are clearly the same
+        walked = like is not None and like >= LOOK_SAME + 0.05 and gap < 2.5 and dist < 0.5 + 0.8 * gap
+        if (near >= 0.3 or dist < 0.5 or walked) and score + (0.1 if walked else 0.0) > best_score:
+            best, best_score = q, score + (0.1 if walked else 0.0)
     return best
+
+
+def still_same(p, frame, box, kps, kconf, now):
+    """The tracker found a lost person again under the same number: is it them? It only compares places, so the next person
+    in the doorway got the number, the name and the faces of the one before."""
+    if not CNT_LINES or now - p.last < max(0.35, 2.5 / max(fps_now, 0.5)) or getattr(p, "look", None) is None:
+        return True
+    like = same_look(look_of(frame, box, kps, kconf), p.look)
+    return like is None or like >= LOOK_SAME - 0.1
+
+
+LOOK_SAME = 0.80                   # same_look() from here on: the same clothes
+NEW_ID = [1000000]                 # numbers of people split off from a track (the tracker's own numbers stay far below)
+
+
+def look_step(seen, frame, now):
+    """Remember what everybody wears (not while someone covers them), and undo a swap: when two people pass close to each
+    other the tracker sometimes hands each one's number to the other. Afterwards both wear the other's clothes."""
+    ps = [people[i] for i in seen if i in people]
+    for i, p in enumerate(ps):
+        for q in ps[i + 1:]:
+            if iou(p.box, q.box) > 0.12:
+                for a, b in ((p, q), (q, p)):
+                    a.__dict__.setdefault("met", {}).setdefault(b.id, {"from": now, "votes": 0, "n": 0})["at"] = now
+    for p in ps:
+        met = p.__dict__.setdefault("met", {})
+        for k in [k for k, m in met.items() if now - m["at"] > 3]:
+            del met[k]
+        p.look_now = None if any(now - m["at"] < 0.15 for m in met.values()) else look_of(frame, p.box, p.kps, p.kconf)
+        if p.look_now is not None and not met and not CNT_LINES:      # a room: light and falls change the colours too
+            old = getattr(p, "look", None)
+            p.look = p.look_now if old is None else (lambda v: v / (np.linalg.norm(v) + 1e-9))(0.85 * old + 0.15 * p.look_now)
+        elif p.look_now is not None and not met:
+            old = getattr(p, "look", None)
+            # suddenly other clothes for a few pictures in a row: the track jumped to somebody else
+            p.changed = getattr(p, "changed", 0) + 1 if old is not None and same_look(old, p.look_now) < 0.5 else 0
+            if p.changed:
+                if p.changed >= 4:
+                    p.changed = 0
+                    n = split_person(p, now, now - 4 / max(fps_now, 2.0))
+                    n.look = p.look_now
+                    seen[seen.index(p.id)] = n.id
+                continue
+            p.look = p.look_now if old is None else (lambda v: v / (np.linalg.norm(v) + 1e-9))(0.85 * old + 0.15 * p.look_now)
+    for i, p in enumerate(ps):
+        for q in ps[i + 1:]:
+            m = p.met.get(q.id)
+            if m is None or m["n"] >= 8 or any(x is None for x in (p.look_now, q.look_now, getattr(p, "look", None), getattr(q, "look", None))):
+                continue
+            straight = same_look(p.look_now, p.look) + same_look(q.look_now, q.look)
+            crossed = same_look(p.look_now, q.look) + same_look(q.look_now, p.look)
+            m["n"] += 1
+            m["votes"] += 1 if crossed > straight + 0.15 else -1 if straight > crossed else 0
+            if m["votes"] >= 3:
+                swap_people(p, q, m["from"], now)
+                p.met.clear(), q.met.clear()
+            elif m["votes"] <= -3:                          # clearly nobody changed places
+                p.met.pop(q.id, None), q.met.pop(p.id, None)
+
+
+def swap_people(p, q, since, now):
+    """p and q changed numbers when they met: give each their own track (place, body points, path, line state) back.
+    What happened before they met (counted, photographed) was right and stays."""
+    had = {o.id: set(getattr(o, "cnt_done", ())) if getattr(o, "counted_at", 0.0) < since else set() for o in (p, q)}
+    for k in ("box", "kps", "kconf", "trail", "cnt_gate", "cnt_side", "cnt_far", "cnt_over"):
+        a, b = p.__dict__.pop(k, None), q.__dict__.pop(k, None)
+        if b is not None:
+            p.__dict__[k] = b
+        if a is not None:
+            q.__dict__[k] = a
+    for keys in (("photo_at", "photo_jpg", "photo_score", "photo_hires", "photo_want"), ("pic_from", "gate_from"),
+                 ("counted_at", "came_in", "cnt_done")):
+        a, b = ({k: o.__dict__.pop(k) for k in keys if k in o.__dict__} for o in (p, q))
+        new_a, new_b = (a.get(keys[0]) or 0.0) >= since, (b.get(keys[0]) or 0.0) >= since
+        done = [set((a if not new_a else {}).get("cnt_done", ())) | set((b if new_b else {}).get("cnt_done", ())),
+                set((b if not new_b else {}).get("cnt_done", ())) | set((a if new_a else {}).get("cnt_done", ()))]
+        p.__dict__.update({**({} if new_a else a), **(b if new_b else {})})
+        q.__dict__.update({**({} if new_b else b), **(a if new_a else {})})
+        if "cnt_done" in keys:
+            p.cnt_done, q.cnt_done = done
+    for tid, pid in list(alias.items()) + [(i, i) for i in (p.id, q.id) if i not in alias]:
+        if pid in (p.id, q.id):
+            alias[tid] = q.id if pid == p.id else p.id
+    for e in list(cnt_pending):
+        if e["p"] in (p, q):
+            if e["t"] >= since:                              # counted under the wrong number meanwhile
+                e["p"] = q if e["p"] is p else p
+                if e["dir"] in had[e["p"].id] and not any(l.get("checks") for l in CNT_LINES):
+                    take_back(e)                             # that one had crossed already: only the numbers moved
+            elif e.get("face_at", 0.0) >= since:             # their own crossing, with a picture of the other one
+                e["face"], e["face_score"], e["face_at"] = None, 0, 0.0
+    swap_gates(p, q, since)
+    log.info("SWAP  person #%d and #%d changed numbers when they met: put right", p.id, q.id)
+
+
+def swap_gates(p, q, since):
+    """After a swap: on which side of the check lines each of them was before they met is their own again."""
+    for i in set(getattr(p, "cnt_gate", {})) & set(getattr(q, "cnt_gate", {})):
+        g, h = p.cnt_gate[i], q.cnt_gate[i]
+        own_h, own_g = [x.get("was") if x.get("turned", 0.0) >= since else x["zone"] for x in (g, h)]      # q's, p's
+        if (g["from"] or 0.0) < since and (h["from"] or 0.0) < since:
+            g["from"], h["from"] = h["from"], g["from"]
+        for who, x, own in ((p, g, own_g), (q, h, own_h)):
+            if x.get("turned", 0.0) < since:
+                x["zone"] = own
+            elif own is not None and x["zone"] == own:       # they were on that side all along: nobody crossed there
+                line = str(CNT_LINES[i].get("id") or i)
+                for e in [e for e in cnt_pending if e["p"] is who and e["t"] >= since and e["line"] == line]:
+                    take_back(e)
+                    who.cnt_done.discard(e["dir"])
+                    if e["dir"] == "in":
+                        who.came_in = False
+
+
+def take_back(e):
+    """A crossing that was only two people changing numbers: nobody walked over the line there."""
+    cnt_pending.remove(e)
+    for ev in [ev for ev in recent_in if ev["id"] == e.get("rid")]:
+        recent_in.remove(ev)
+    log.info("COUNT  person #%d: %s taken back, it was a change of numbers", e["p"].id, e["dir"].upper())
+
+
+def split_person(p, now, since=None):
+    """The faces (or, with since, the clothes) of this track now belong to somebody else: from here on it is a new person."""
+    st = ALERTS._st(p) if ALERTS is not None else {"odd": []}
+    odd, st["odd"] = st["odd"][-2:] if since is None else [], []
+    since = odd[0][0] if since is None else since
+    NEW_ID[0] += 1
+    n = people[NEW_ID[0]] = Person(NEW_ID[0], now)
+    for k in ("box", "kps", "kconf", "hits", "first_xy", "cnt_gate", "cnt_side", "cnt_far", "cnt_over", "gate_from", "posture"):
+        if k in p.__dict__:
+            n.__dict__[k] = p.__dict__[k]
+    if "_fall" in p.__dict__:                                # somebody falling must not start again as "never seen upright"
+        n._fall = dict(p._fall)
+    n.posture_hist.extend(p.posture_hist)
+    n.trail.extend(p.trail)
+    if any(g["from"] is not None for g in getattr(n, "cnt_gate", {}).values()):
+        n.pic_from = since                                   # on their way over the lines now
+    if n.hits >= SCH.get("confirm_frames", 3):
+        stats["unique"].add(n.id)
+        event_log("enter", n)
+    p.cnt_gate, p.cnt_side, p.cnt_far, p.cnt_over = {}, {}, {}, {}
+    if odd:
+        ALERTS._st(n).update(vecs=[o[1] for o in odd], ws=[o[2] for o in odd], good=sum(o[2] >= 1 for o in odd))
+    for tid, pid in list(alias.items()) + ([(p.id, p.id)] if p.id not in alias else []):
+        if pid == p.id:
+            alias[tid] = n.id
+    for e in cnt_pending:
+        if e["p"] is not p:
+            continue
+        if e["t"] >= since:                                  # it was the new person who crossed
+            e["p"] = n
+            n.__dict__.setdefault("cnt_done", set()).add(e["dir"])
+            getattr(p, "cnt_done", set()).discard(e["dir"])
+            n.counted_at, n.pic_from, p.counted_at, p.pic_from = e["t"], max(since, e.get("from", since)), 0.0, None
+            if e["dir"] == "in":
+                n.came_in, p.came_in = True, False
+        elif e.get("face_at", 0.0) >= since - 0.3:
+            e["face"], e["face_score"], e["face_at"] = None, 0, 0.0
+    if getattr(p, "photo_at", 0.0) >= since - 0.3:           # that picture shows the new person
+        p.photo_jpg, p.photo_score = None, -1.0
+    p.last = min(p.last, since)
+    log.info("SPLIT  track of person #%d is somebody else now: person #%d", p.id, n.id)
+    return n
 
 
 def run_ppe(p, frame):
@@ -1831,17 +2175,29 @@ def table_step(frame, now, seen):
 HIRES = {"busy": False, "done": []}                # snapshot face work: in a background thread, results applied here
 
 
-def _hires_work(img, frame, live):
+def _others(heads, pid):
+    return [h for k, h in heads.items() if k != pid]
+
+
+def _hires_work(img, frame, live, hist, t):
     """Background: faces in the full-resolution snapshot -> the tracked people they belong to (embeddings computed
     here, so a slow device's camera loop never waits for the face model)."""
     try:
         t0 = time.perf_counter()
         sx, sy = img.shape[1] / frame.shape[1], img.shape[0] / frame.shape[0]
-        out = []
-        for pid, f in FC.assign_to_people(FACES.detect(img, min_px=20), live, sx, sy).items():
+        out, faces = [], FACES.detect(img, min_px=20)
+        got, heads = FC.match_heads([(f.box[0] + f.box[2] / 2, f.box[1] + f.box[3] / 2) for f in faces], hist, sx, sy)
+        found = {pid: faces[i] for pid, i in got.items() if pid in live}
+        big = {pid: (x * sx, y * sy, s * sy) for pid, (x, y, s) in (heads or (hist[-1][1] if hist else {})).items()}
+        for pid in live:                                     # no face yet: look closer at their head (bent down, turned)
+            if pid not in found and pid in big:
+                f = FACES.head_face(img, big[pid], _others(big, pid))
+                if f is not None:
+                    found[pid] = f
+        for pid, f in found.items():
             good, info = FACES.quality(img, f)
-            out.append((pid, f, good, info, FACES.embed(img, f) if good else None))
-        HIRES["done"].append((img, frame, out))
+            out.append((pid, f, good, info, FACES.embed(img, f) if FACES.weight(good, info) > 0 else None))
+        HIRES["done"].append((img, frame, out, t))
         timing("faces", (time.perf_counter() - t0) * 1000)
     except Exception as e:
         log.warning("snapshot faces failed: %s", e)
@@ -1849,44 +2205,85 @@ def _hires_work(img, frame, live):
         HIRES["busy"] = False
 
 
-VFACE = {"busy": False, "done": []}                # the same for faces from the video itself
+def face_found(pid, img, f, frame, t, good, info, vec, box=None):
+    """A face of person pid, seen at time t: for their name, their face photos and the picture of the crossing."""
+    q = people.get(pid)
+    if q is None or vec is None:
+        return
+    keep = pics_ok(q, t)
+    r = ALERTS.face_sample(q, img, f, frame, t, vec=vec, good=good, info=info, scene=img, keep=keep,
+                           save=not CNT_LINES or getattr(q, "counted_at", 0.0) >= max(1.0, getattr(q, "pic_from", None) or 0.0) or getattr(q, "seen_done", False) or q.id in seen_pending)
+    if r == "other":
+        with lock:
+            split_person(q, t)
+        return
+    if good and IDM is not None:
+        IDM.add_face(pid, vec, t)
+    if keep and box is not None and CNT_LINES and not ALERTS._st(q)["odd"] and ALERTS.fits(ALERTS._st(q), vec):       # surely their own face: the picture to show
+        score = 2000 + f.size * FACES.weight(good, info)
+        if better_photo(q, score, t):
+            q.photo_jpg, q.photo_score, q.photo_at = portrait(img, f.box), score, t
 
 
-def _video_face_work(pid, part, frame, now):
+if ALERTS is not None:
+    ALERTS.in_view = lambda p: [q for q in list(people.values()) if q is not p and time.time() - q.last < 2.0]
+    ALERTS.in_sight = lambda q: time.time() - q.last < max(0.5, 2.5 / max(fps_now, 0.5))
+VFACE = {"busy": False, "done": [], "rest": 0.0}   # the same for faces from the video itself
+FACE_EVERY = float(FACECFG.get("every_s", 0.25))   # a face check per person this often while they walk past
+
+
+def _video_face_work(jobs, frame, now):
+    t0 = time.perf_counter()
     try:
-        f = FACES.best_in(part, ALERTS.min_face)
-        if f is not None:
-            good, info = FACES.quality(part, f)
-            VFACE["done"].append((pid, part, f, frame, now, good, info, FACES.embed(part, f) if good else None))
+        for pid, box, head, others in jobs:
+            f = FACES.head_face(frame, head, others)
+            if f is not None:
+                good, info = FACES.quality(frame, f)
+                if FACES.weight(good, info) > 0:
+                    VFACE["done"].append((pid, frame, f, frame, now, good, info, FACES.embed(frame, f), box))
     except Exception as e:  # noqa: BLE001
         log.warning("face check failed: %s", e)
     finally:
+        ms = (time.perf_counter() - t0) * 1000
+        timing("video_faces", ms)
+        VFACE["rest"] = time.time() + min(1.0, ms / 1000 / 2)      # leave a slow PC time for the counting
         VFACE["busy"] = False
 
 
-def video_face(frame, seen, frame_no, now):
-    """One face check per frame from the video, round robin: what alerts.face_step does, but the face models run in a
-    background thread (0.1-0.6 s each: the loop, and so the counting, stood still that long)."""
+def video_face(frame, seen, now):
+    """Faces from the video, up to 3 people at a time and several times a second: people pass a door in a few seconds, and
+    one face every 2 s left most of them with one or two faces, too few for a name. The face models run in a background
+    thread, so the loop, and the counting, never wait for them. frame: a picture nobody draws on."""
     while VFACE["done"]:
-        pid, part, f, at_frame, t, good, info, vec = VFACE["done"].pop(0)
+        face_found(*VFACE["done"].pop(0))
+    if not seen or VFACE["busy"] or now < VFACE["rest"] or ALERTS.faces is None or not ALERTS.on["unknown_person"]:
+        return
+    todo = []
+    for pid in seen:
         q = people.get(pid)
-        if q is not None and not (good and vec is None):
-            ALERTS.face_sample(q, part, f, at_frame, t, vec=vec, good=good, info=info, scene=at_frame)
-    if not seen or VFACE["busy"] or ALERTS.faces is None or not ALERTS.on["unknown_person"]:
+        if q is None or q.hits < 2 or q.box is None:
+            continue
+        st = ALERTS._st(q)
+        n = st.get("tries", 0)
+        # named: now and then, to notice a track that jumps to somebody else; nothing after many tries: less often
+        # (often again around the line: n starts at 0 there)
+        wait = 1.0 if n >= 16 or (st["name"] and n >= 8) else FACE_EVERY
+        if n >= 60 or not (st["name"] or ALERTS.wants_face(q)):
+            wait = max(2.0, ALERTS.face_every)
+        if not CNT_LINES and (st["name"] or not ALERTS.wants_face(q)):     # sits there all day: now and then is enough
+            wait = 20.0
+        if now - st["t"] >= wait - 0.02:
+            todo.append((st["t"], pid, q))
+    if not todo:
         return
-    q = people[seen[frame_no % len(seen)]]
-    st = ALERTS._st(q)
-    if q.hits < SCH.get("confirm_frames", 3) or st["name"] or st["sent"] or now - st["t"] < ALERTS.face_every:
-        return
-    st["t"] = now
-    x1, y1, x2, y2 = [int(v) for v in q.box]
-    hh = y2 - y1
-    part = frame[max(0, y1 - hh // 10):max(0, y1) + max(1, hh // 2), max(0, x1):max(x1 + 1, x2)]
-    if not part.size:
-        return
+    heads = {pid: head_of(people[pid]) for pid in seen if pid in people}
+    jobs = []
+    for _, pid, q in sorted(todo, key=lambda a: a[0])[:3]:
+        st = ALERTS._st(q)
+        st["t"], st["tries"] = now, st.get("tries", 0) + 1
+        jobs.append((pid, [float(v) for v in q.box], heads[pid], _others(heads, pid)))
     VFACE["busy"] = True
-    # copies: draw() paints boxes on this frame afterwards
-    threading.Thread(target=_video_face_work, args=(q.id, part.copy(), frame.copy(), now), daemon=True, name="video-face").start()
+    threading.Thread(target=_video_face_work, args=(jobs, frame, now), daemon=True, name="video-face").start()
 
 
 def hires_faces(frame, seen, now):
@@ -1894,15 +2291,10 @@ def hires_faces(frame, seen, now):
     list has few faces of them); a new snapshot goes to the background worker; its results are applied here."""
     global SNAP_T
     while HIRES["done"]:                              # results of the worker: apply them in the camera loop
-        img, at_frame, out = HIRES["done"].pop(0)
+        img, at_frame, out, t = HIRES["done"].pop(0)
         for pid, f, good, info, vec in out:
-            q = people.get(pid)
-            if q is None:
-                continue
-            ALERTS.face_sample(q, img, f, at_frame, now, vec=vec, good=good, info=info, scene=img)
-            if good and vec is not None and IDM is not None:
-                IDM.add_face(pid, vec, now)
-    confirm = SCH.get("confirm_frames", 3)
+            face_found(pid, img, f, at_frame, t, good, info, vec)
+    confirm = 2 if CNT_LINES else SCH.get("confirm_frames", 3)
     with lock:
         live = {pid: list(people[pid].box) for pid in seen if pid in people and people[pid].hits >= confirm}
     if not live:
@@ -1918,7 +2310,8 @@ def hires_faces(frame, seen, now):
         return
     SNAP_T = t
     HIRES["busy"] = True
-    threading.Thread(target=_hires_work, args=(img, frame.copy(), live), daemon=True, name="snapshot-faces").start()
+    hist = [(at, hs) for at, hs in HEADS if at >= t - 1.5]
+    threading.Thread(target=_hires_work, args=(img, frame.copy(), live, hist, t), daemon=True, name="snapshot-faces").start()
 
 
 def identity_step(frame, now, seen):
@@ -2065,21 +2458,33 @@ def analysis_loop(cam):
             log.info("STARTUP first frame analysed %.0fs after launch (%d people)", time.time() - T0,
                      0 if r.boxes is None else len(r.boxes))
         seen = []
+        FRAME_WH[:] = [frame.shape[1], frame.shape[0]]
         if r.boxes is not None and r.boxes.id is not None:
             ids = r.boxes.id.int().tolist()
             boxes = r.boxes.xyxy.cpu().numpy()
             kxy = r.keypoints.xy.cpu().numpy()
             kcf = r.keypoints.conf.cpu().numpy() if r.keypoints.conf is not None else np.ones(kxy.shape[:2])
             with lock:
-                for pid, box, k, kc in zip(ids, boxes, kxy, kcf):
+                for tid, box, k, kc in zip(ids, boxes, kxy, kcf):
+                    pid = tid
                     pid = alias.get(pid, pid)
+                    if pid in seen:                          # two tracks of one person at the same moment: two people
+                        NEW_ID[0] += 1
+                        pid = alias[tid] = NEW_ID[0]
                     p = people.get(pid)
+                    if p is not None and not still_same(p, frame, box, k, kc, now):
+                        log.info("NEW    track %d is not person #%d any more (other clothes after %.1f s)", tid, pid, now - p.last)
+                        NEW_ID[0] += 1
+                        pid, p = NEW_ID[0], None
+                        alias[tid] = pid
                     if p is None and not real_body(box, kc, frame.shape):
+                        if alias.get(tid, 0) not in people:
+                            alias.pop(tid, None)
                         continue                         # chair, bag, coat, reflection: not a new person
                     if p is None:
-                        old = reidentify(box, now)
-                        if old is not None:              # same seat/place as someone just lost -> same person
-                            alias[pid] = old.id
+                        old = reidentify(box, now, look_of(frame, box, k, kc))
+                        if old is not None and old.id not in seen:     # same place and clothes as someone just lost -> same person
+                            alias[tid] = old.id
                             log.info("RE-ID  track %d -> person #%d (%.0fs gap)", pid, old.id, now - old.last)
                             p, pid = old, old.id
                         else:
@@ -2123,6 +2528,8 @@ def analysis_loop(cam):
                     nose, lw, rw = kp(p, NOSE, .3), kp(p, LWRI, .3), kp(p, RWRI, .3)
                     p.hand_raised = nose is not None and any(w_ is not None and w_[1] < nose[1] for w_ in (lw, rw))
                     seen.append(pid)
+                look_step(seen, frame, now)
+            HEADS.append((now, {pid: head_of(people[pid]) for pid in seen if pid in people}))
 
         MM.update(len(seen), now)
         count_flush(now)
@@ -2173,8 +2580,8 @@ def analysis_loop(cam):
                         ALERTS.fall_step(people[pid], frame, now)
                 if SNAP is not None and not SNAP.disabled:  # sharp faces from the full-resolution snapshot
                     hires_faces(frame, seen, now)
-                else:                                      # else one face check per frame from the video, round robin
-                    video_face(frame, seen, frame_no, now)
+                if SNAP is None or SNAP.disabled or CNT_LINES:      # and at a door from every few pictures of the video
+                    video_face(latest_raw, seen, now)
                 ALERTS.safety_step(frame, seen, now)
             except Exception as e:
                 log.warning("notifications failed: %s", e)

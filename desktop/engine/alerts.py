@@ -17,7 +17,7 @@ import os
 import secrets
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from datetime import datetime
 from pathlib import Path
 
@@ -63,6 +63,9 @@ class Alerts:
             self.match = float(self.cfg.get("staff_match", m.name_at))
             self.unknown_below = float(self.cfg.get("unknown_below", m.unknown_below))
             self.name_margin = float(self.cfg.get("name_margin", m.margin))
+            self.name_low = min(self.match, float(self.cfg.get("name_low", m.name_low)))      # enough with a clear lead
+            self.name_lead = float(self.cfg.get("name_lead", m.lead))
+            self.name_one = self.cfg.get("name_one", m.one)       # one good face alone, once no more faces will come
             log.info("[ok]  faces: %s recogniser, name >= %.2f (+%.2f ahead), unknown < %.2f", m.kind, self.match,
                      self.name_margin, self.unknown_below)
         elif self.on["unknown_person"]:
@@ -225,6 +228,7 @@ class Alerts:
                     lock.unlink()
                 except OSError:
                     pass
+            out = self._leave_out_strangers(out)
             cent = {}
             for sid, name, g in out:                      # each person's average face, for judging by all photos
                 cent.setdefault(sid, [name, []])[1].append(g)
@@ -239,6 +243,39 @@ class Alerts:
             self.log.warning("staff faces not loaded yet: %s", e)
         finally:
             self._staff_busy = False
+
+    def _leave_out_strangers(self, out):
+        """Photos saved under the wrong person ("Save and train" with somebody else's face among the pictures) pull that
+        person's average towards the other one: 25 % of such photos cost 6 of 97 right names. A photo that looks more like
+        another staff member, or like none of the person's own photos, is not used for naming (it stays on the Staff page)."""
+        ids = np.array([x[0] for x in out])
+        if len(out) < 8 or len(set(ids.tolist())) < 2:
+            return out
+        V, keep, unit = np.stack([x[2] for x in out]), np.ones(len(out), bool), lambda v: v / (np.linalg.norm(v) + 1e-9)
+        for _ in range(3):
+            cent = {p: unit(V[keep & (ids == p)].mean(0)) for p in np.unique(ids[keep])}
+            drop = []
+            for p in cent:
+                ix = np.where(keep & (ids == p))[0]
+                if len(ix) < 4:                            # too few photos to say which one is the odd one
+                    continue
+                sim = V[ix] @ V[ix].T
+                for a, i in enumerate(ix):
+                    own = 0.5 * np.sort(np.delete(sim[a], a))[::-1][:3].mean() + 0.5 * float(V[i] @ unit(V[np.delete(ix, a)].mean(0)))
+                    other = max(float(V[i] @ c) for q, c in cent.items() if q != p)
+                    if own < self.faces.diff or (other >= 0.35 and other > own + 0.05):
+                        drop.append((own - other, i, p))
+            left = {p: max(1, int(0.34 * (keep & (ids == p)).sum())) for p in cent}      # never most of somebody's photos
+            for _, i, p in sorted(drop, key=lambda d: d[0]):
+                if left[p] > 0:
+                    keep[i], left[p] = False, left[p] - 1
+            if not drop:
+                break
+        gone = Counter(out[i][1] for i in np.where(~keep)[0])
+        if gone:
+            self.log.info("staff photos that look like somebody else, not used for naming: %s",
+                          ", ".join(f"{n} {c}" for n, c in gone.most_common()))
+        return [x for x, k in zip(out, keep) if k]
 
     def _emb_file(self):
         return self.staff_dir / f"_faces_{self.faces.kind}.json"
@@ -293,8 +330,8 @@ class Alerts:
 
     @staticmethod
     def _st(p):
-        return p.__dict__.setdefault("_face", {"t": 0.0, "vecs": [], "seen": 0, "name": None, "score": None, "sent": False,
-                                               "photos": [], "ver": -1, "alerted": False,
+        return p.__dict__.setdefault("_face", {"t": 0.0, "vecs": [], "ws": [], "good": 0, "odd": [], "seen": 0, "name": None,
+                                               "score": None, "sent": False, "photos": [], "ver": -1, "alerted": False,
                                                "pn": 0, "saved": set()})  # photos: [(quality, crop, info, vec, scene, number)]
 
     def wants_face(self, p):
@@ -306,60 +343,154 @@ class Alerts:
         st = self._st(p)
         return not st["name"] and (not st["sent"] or st["ver"] != self.staff_ver)
 
-    def face_sample(self, p, img, face, alert_frame, now, vec=None, good=None, info=None, scene=None):
-        """One face of person p (found in `img`: a full-resolution snapshot or a video crop). Only good faces (big,
-        sharp, frontal) count; several of them together decide the name, or that the person is not staff.
-        scene: the whole camera picture this very face was found in (opens when the face photo is clicked)."""
+    MAX_FACES = 14
+
+    def face_sample(self, p, img, face, alert_frame, now, vec=None, good=None, info=None, scene=None, keep=True, save=True):
+        """One face of person p (found in `img`: a full-resolution snapshot or a video crop). Good faces (big, sharp,
+        frontal) count fully, smaller ones and heads bent down a little; several of them together decide the name, or that
+        the person is not staff.
+        scene: the whole camera picture this very face was found in (opens when the face photo is clicked).
+        keep: may become one of the person's face photos (counting cameras: only from the first line on);
+        save: write the photos now (counting cameras: once the person is counted, see save_faces).
+        Returns "other" when the faces now clearly belong to somebody else than before: the track jumped."""
         if self.faces is None:
-            return
+            return None
         st = self._st(p)
         st["seen"] += 1
         if good is None:
             good, info = self.faces.quality(img, face)
-        if not good:
-            return
+        w = self.faces.weight(good, info)
+        if w <= 0:
+            return None
         vec = vec if vec is not None else self.faces.embed(img, face)
         if vec is None:
-            return
-        st["vecs"] = (st["vecs"] + [vec])[-10:]
-        if self._keep_photo(st, img, face, info, vec, img if scene is None else scene):     # a new, different good photo of this person
-            self._save_face(p, st, now)
+            return None
+        if st["vecs"] and sum(st["ws"]) >= 1 and w >= 0.4:
+            # people close together: the tracker can jump from one to the other. Faces that do not fit the earlier ones
+            # are left out, and when two such faces in a row fit each other, this is another person from now on
+            if float(vec @ self.faces.template(st["vecs"], st["ws"])) < self.faces.odd:
+                st["odd"] = [o for o in st["odd"] if now - o[0] < 4][-3:] + [(now, vec, w)]
+                a = st["odd"]
+                return "other" if len(a) >= 2 and float(a[-1][1] @ a[-2][1]) >= self.faces.same and a[-1][2] + a[-2][2] >= 1.4 else None
+            st["odd"] = []
+        st["vecs"], st["ws"] = st["vecs"] + [vec], st["ws"] + [w]
+        st["good"] += w >= 1
+        if len(st["vecs"]) > self.MAX_FACES:                # the weakest, oldest one goes
+            k = min(range(len(st["ws"]) - 1), key=lambda i: (st["ws"][i], i))
+            del st["vecs"][k], st["ws"][k]
+        if keep and self._keep_photo(st, img, face, info, vec, img if scene is None else scene) and save:
+            self._save_face(p, st, now)                     # a new, different good photo of this person
         if now - getattr(self, "_staff_checked", 0) > 30:
             self._staff_checked = now
             self._staff_refresh()
         if st["sent"] and st["ver"] != self.staff_ver:     # staff were added since this person was "not staff": look again
             st["sent"] = False
         if not self.staff or st["name"] or st["sent"]:
-            return
-        tpl = self.faces.template(st["vecs"])
-        ranked = self._rank(tpl)
-        best, sid, who = ranked[0] if ranked else (-1.0, None, None)
-        second = ranked[1][0] if len(ranked) > 1 else -1.0
-        st["score"] = round(best, 2)
-        pno = getattr(p, "person_no", None) or p.id
-        if len(st["vecs"]) >= self.name_votes and best >= self.match and best - second >= self.name_margin:
-            st["name"] = who
-            st["margin"] = round(best - second, 2)     # how far ahead of the next person (for self-learning)
-            p.staff_name = who
-            self.log.info("FACE  person %s -> %s (%.2f, next %.2f, %d faces)", pno, who, best, second, len(st["vecs"]))
-            self._save_face(p, st, now)
-        elif (self.on["unknown_person"] and len(st["vecs"]) >= self.unknown_votes and best < self.unknown_below
+            return None
+        self._decide(p, st, now, save)
+        if st["name"] or st["sent"]:
+            return None
+        best = st["score"]
+        if (self.on["unknown_person"] and st["good"] >= self.unknown_votes and best < self.unknown_below
               and all(float(v @ g) < self.unknown_below for v in st["vecs"][-self.unknown_votes:] for _, _, g in self.staff)):
             st["sent"], st["ver"] = True, self.staff_ver   # every one of the last good faces is far from all staff
-            self.log.info("FACE  person %s: not staff (best %.2f, %d good faces)", pno, best, len(st["vecs"]))
+            pno = getattr(p, "person_no", None) or p.id
+            self.log.info("FACE  person %s: not staff (best %.2f, %d good faces)", pno, best, st["good"])
             if st["alerted"]:                              # one alert per person, even when checked again later
-                return
+                return None
             st["alerted"] = True
             self.emit("unknown_person", alert_frame, p.box, f"Unknown person in {self.cam}",
                       "Face does not match any enrolled staff member", key=f"unknown-{p.id}", cooldown=600,
                       extra={"match": round(best, 2), "faces": len(st["vecs"])})
+        return None
+
+    def _decide(self, p, st, now, save=True, last=False):
+        """Name the person when their faces together say so. last: no more faces will come (they left)."""
+        if not st["vecs"] or not self.staff or st["name"]:
+            return
+        ranked = self._rank(self.faces.template(st["vecs"], st["ws"]))
+        best, _, who = ranked[0] if ranked else (-1.0, None, None)
+        second = ranked[1][0] if len(ranked) > 1 else -1.0
+        ahead = best - second
+        st["score"] = round(best, 2)
+        enough = len(st["vecs"]) >= self.name_votes and sum(st["ws"]) >= min(1.4, 0.7 * self.name_votes)
+        # the average of many faces is steadier, for the right person and for a look-alike: ask more of it (this costs no
+        # names: 5 faces of the right person score 0.42 and more in 94 of 100 visits, a stranger in 1 of 1000)
+        n = sum(st["ws"])
+        match = self.match + (0.06 if n >= 8 else 0.04 if n >= 4.5 else 0.02 if n >= 2.5 else 0.0)
+        sure = (best >= match and ahead >= self.name_margin) or (best >= self.name_low and ahead >= self.name_lead)
+        if last and not enough and self.name_one is not None:
+            enough, sure = max(st["ws"]) >= 1, best >= float(self.name_one) and ahead >= self.name_lead
+        if enough and sure and not last and not (best >= self.match + 0.08 and ahead >= self.name_lead):
+            # only just: the next face has to say the same (with every new face there is a new chance to be wrong)
+            sure = st.get("nearly") == who and len(st["vecs"]) >= 3
+            st["nearly"] = who
+        if enough and sure and not self._free_name(p, who, best):
+            return
+        if enough and sure:
+            st["name"] = who
+            st["margin"] = round(ahead, 2)                 # how far ahead of the next person (for self-learning)
+            p.staff_name = who
+            self.log.info("FACE  person %s -> %s (%.2f, next %.2f, %d faces)", getattr(p, "person_no", None) or p.id, who,
+                          best, second, len(st["vecs"]))
+            if save:
+                self._save_face(p, st, now)
+
+    def _free_name(self, p, who, score):
+        """One person cannot be in the picture twice: when somebody else in view has this name already, the clearly better
+        match gets it (the other one is looked at again)."""
+        for q in self.in_view(p):
+            sq = q.__dict__.get("_face") or {}
+            if sq.get("name") != who:
+                continue
+            if score < (sq.get("score") or 0) + 0.06:
+                return False
+            if not self.in_sight(q):              # just lost: most likely the same person under a new number
+                continue
+            self.log.info("FACE  person %s is not %s after all: person %s fits better (%.2f / %.2f)", q.id, who, p.id, score,
+                          sq.get("score") or 0)
+            sq.update(name=None, vecs=[], ws=[], good=0, odd=[], nearly=None, tries=0)
+            q.staff_name = None
+        return True
+
+    @staticmethod
+    def in_view(p):
+        """Everybody else in the picture now (set by the engine)."""
+        return ()
+
+    def fits(self, st, vec):
+        """Does this face clearly look like the person's other faces? (Yes while there are fewer than two others.)"""
+        rest = [(v, w) for v, w in zip(st["vecs"], st["ws"]) if v is not vec]
+        return len(rest) < 2 or float(vec @ self.faces.template([v for v, _ in rest], [w for _, w in rest])) >= self.faces.clear
+
+    @staticmethod
+    def in_sight(q):
+        """Is this person in the very latest picture (set by the engine)?"""
+        return True
+
+    def last_chance(self, p, now):
+        """Before a crossing is written without a name: one good face alone may still say it clearly."""
+        st = p.__dict__.get("_face")
+        if self.faces is not None and st and not st["name"] and not st["sent"]:
+            self._decide(p, st, now, save=False, last=True)
+
+    def save_faces(self, p, now):
+        """The person was counted: write the face photos kept so far."""
+        if self.faces is not None and p.__dict__.get("_face"):
+            self._save_face(p, self._st(p), now)
+
+    def drop_photos(self, p):
+        """The person starts over the line only now: the photos from before do not belong to this crossing."""
+        st = p.__dict__.get("_face")
+        if st and not st["saved"]:
+            st["photos"] = []
 
     MAX_PHOTOS = 6
 
     def _keep_photo(self, st, img, face, info, vec, scene):
         """Keep up to MAX_PHOTOS good photos of a person, each a bit different (another angle / moment): together they
         enrol the person far better than one photo. Returns True when the set changed."""
-        q = face.size * face.score * (1 - min(1.0, info["yaw"]))
+        q = face.size * face.score * (1 - min(1.0, info["yaw"])) * self.faces.weight(*self._good(info))
         ph = st["photos"]
         if any(float(vec @ v) > 0.92 for _, _, _, v, _, _ in ph):          # nearly the same photo as one already kept
             return False
@@ -377,6 +508,10 @@ class Alerts:
         ph.sort(key=lambda x: -x[0])
         return True
 
+    def _good(self, info):
+        f = self.faces
+        return info["px"] >= f.good_px and info["yaw"] <= f.good_yaw and info["blur"] >= f.good_blur and info["det"] >= 0.8, info
+
     @staticmethod
     def _scene_jpg(scene, width=960):
         """The whole camera picture as JPEG (about 90 KB), encoded at once: the frame may be drawn on later."""
@@ -390,6 +525,8 @@ class Alerts:
         """The person's face photos -> faces/<day>-<camera>-<track>-<n>.jpg + one .json (with the person's face template,
         so the website can group photos of the same person seen by several cameras / visits) for "who is this?".
         <photo>_f.jpg is the whole camera picture of that same moment."""
+        # training photos have to be surely theirs: none that does not clearly fit the person's other faces
+        st["photos"] = [ph for ph in st["photos"] if ph[5] in st["saved"] or self.fits(st, ph[3])]
         if not st["photos"]:
             return
         # with the time of the first photo: person numbers start again (app restarted), older photos must stay as they are
@@ -408,7 +545,7 @@ class Alerts:
             rec = {"id": fid, "camera": self.cam, "person_no": getattr(p, "person_no", None), "ts": now,
                    "at": datetime.now().astimezone().isoformat(timespec="seconds"), "image": names[0], "photos": names,
                    "vec": [round(float(x), 4) for x in tpl], "model": self.faces.kind,
-                   "name": st["name"], "score": st["score"], "margin": st.get("margin"), "faces": len(st["vecs"]), **info}
+                   "name": st["name"], "score": st["score"], "margin": st.get("margin"), "faces": st["good"], **info}
             tmp = self.face_dir / f"{fid}.json.tmp"
             tmp.write_text(json.dumps(rec), encoding="utf-8")
             for k in range(6):                       # Windows: the app may be reading the old file right now
