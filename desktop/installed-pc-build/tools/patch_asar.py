@@ -770,6 +770,80 @@ def patch_js(js):
                  "`This is an IN camera. Only people who walk the way the green arrow points are saved, as Came in. If people come in the other way, click ${e(`swap`)}, then ${e(`save`)}.`}),")
     # 56) sidebar: a camera without pictures says so (it kept showing the last speed, "9 fps", for hours)
     js = one(js, "children:c.error?`camera error`:c.fps==null?", "children:c.lost?`reconnecting…`:c.error?`camera error`:c.fps==null?")
+    # 57) Camera grid: choose a day. A past day shows that day's counts, latest, known people and People list; live video
+    #     and Edit line only today. The report button opens the same day.
+    js = one(js, "[G,R]=d(`/api/camgrid?dept=${encodeURIComponent(sel)}`,3e3),",
+                 "[day,setDay]=r.useState(``),td=wt(new Date),nqDl=x=>new Date(x+`T12:00:00`).toLocaleDateString(`en-GB`,{weekday:`short`,day:`numeric`,month:`short`,year:`numeric`}),"
+                 "toDay=v=>setDay(v&&v<td?v:``),shift=n=>{let x=new Date((day||td)+`T12:00:00`);x.setDate(x.getDate()+n);toDay(wt(x))},"
+                 "[G,R]=d(`/api/camgrid?dept=${encodeURIComponent(sel)}&day=${day}`,day?2e4:3e3),")
+    js = one(js, "title:`Camera grid`,description:`The In and Out cameras of each department side by side, with who came in and who came out today.`",
+                 "title:`Camera grid`,description:day?`Who came in and who came out on ${nqDl(day)}. Live video is shown only for today.${G?.day===day&&G.nodept?` ${G.nodept} ${G.nodept===1?`person`:`people`} that day had no department set, so they are not counted here.`:``}`:`The In and Out cameras of each department side by side, with who came in and who came out today.`")
+    js = one(js, "w.jsxs(`div`,{style:{display:`flex`,alignItems:`center`,gap:`8px`,flexShrink:0},children:[w.jsxs(`select`,{className:`field h-10 text-sm`,style:{width:`180px`},value:cur,",
+                 "w.jsxs(`div`,{style:{display:`flex`,flexWrap:`wrap`,alignItems:`center`,gap:`8px`,maxWidth:`100%`},children:["
+                 "w.jsxs(`div`,{role:`group`,\"aria-label\":`Day`,style:{display:`flex`,alignItems:`center`,gap:`4px`},children:["
+                 "w.jsx(`button`,{type:`button`,className:`field h-10 text-sm`,style:{width:`32px`,padding:0},title:`Previous day`,\"aria-label\":`Previous day`,onClick:()=>shift(-1),children:`‹`}),"
+                 "w.jsx(`input`,{type:`date`,className:`field h-10 text-sm`,style:{width:`140px`},\"aria-label\":`Date`,value:day||td,max:td,onChange:x=>toDay(x.target.value)}),"
+                 "w.jsx(`button`,{type:`button`,className:`field h-10 text-sm`,style:{width:`32px`,padding:0,opacity:day?1:.4},disabled:!day,title:`Next day`,\"aria-label\":`Next day`,onClick:()=>shift(1),children:`›`}),"
+                 "day?w.jsx(j,{variant:`outline`,onClick:()=>setDay(``),children:`Today`}):null]}),"
+                 "w.jsxs(`select`,{className:`field h-10 text-sm`,style:{width:`160px`},value:cur,")
+    js = one(js, "children:`Refresh`}),w.jsx(NqRepBtn,{dept:cur})]})]}),!G?", "children:`Refresh`}),cur?w.jsx(NqRepBtn,{dept:cur,day}):null]})]}),!G||G.day!==(day||G.today)?")
+    js = one(js, "slow:ncam>2?ncam*120:0,nonce:RK,single:!!cur})", "slow:ncam>2?ncam*120:0,nonce:RK,single:!!cur,day,dayName:day?nqDl(day):``})")
+    js = one(js, "function NqRepBtn({cam:c,dept:dp}){", "function NqRepBtn({cam:c,dept:dp,day:dy}){")
+    js = one(js, "onClick:()=>p(id?`/deptreport?dept=${encodeURIComponent(id)}`:`/deptreport`),", "onClick:()=>p(`/deptreport?dept=${encodeURIComponent(id||``)}${dy?`&day=${dy}`:``}`),")
+    js = one(js, "[from,setFrom]=r.useState(today),[to,setTo]=r.useState(today),[dep,setDep]=r.useState(()=>new URLSearchParams(",
+                 "nqD0=()=>{let x=new URLSearchParams(location.hash.split(`?`)[1]??``).get(`day`);return/^\\d{4}-\\d\\d-\\d\\d$/.test(x??``)&&x<today?x:today},[from,setFrom]=r.useState(nqD0),[to,setTo]=r.useState(nqD0),[dep,setDep]=r.useState(()=>new URLSearchParams(")
+    js = one(js, "function NqGridDept({dep:D,live:h,staff:g,tx:tx,onBig:B,reload:R,slow:sl,nonce:NK,single:SG}){", "function NqGridDept({dep:D,live:h,staff:g,tx:tx,onBig:B,reload:R,slow:sl,nonce:NK,single:SG,day:dy,dayName:dn}){")
+    js = one(js, "inc=isIn?L?.incoming??[]:[],", "inc=isIn&&!dy?L?.incoming??[]:[],")
+    js = one(js, "children:c.name}),!c.ai&&w.jsx(`span`,{className:`text-xs text-warn`,children:c.ai_on?`AI is starting`:`AI is off: turn it on in All cameras`}),w.jsx(`span`,{style:{marginLeft:`auto`",
+                 "children:c.name}),!dy&&!c.ai&&w.jsx(`span`,{className:`text-xs text-warn`,children:c.ai_on?`AI is starting`:`AI is off: turn it on in All cameras`}),!dy&&w.jsx(`span`,{style:{marginLeft:`auto`")
+    js = one(js, "w.jsx(rn,{cam:c,tx:tx,slow:sl,nonce:NK}),!c.count_lines.length&&", "!dy&&w.jsx(rn,{cam:c,tx:tx,slow:sl,nonce:NK}),!dy&&!c.count_lines.length&&")
+    js = one(js, "dir:c.door,small:!0})]},c.id)}", "dir:c.door,small:!0})]},c.id+c.door)}")
+    js = one(js, "w.jsx(NqLast,{cam:c,tx:tx,onBig:B,staff:g,onChanged:R,incoming:inc,dir:c.door", "w.jsx(NqLast,{key:`last${dy}`,day:dy,last:c.last,cam:c,tx:tx,onBig:B,staff:g,onChanged:R,incoming:inc,dir:c.door")
+    js = one(js, "w.jsx(NqRepBtn,{dept:D.id})", "w.jsx(NqRepBtn,{dept:D.id,day:dy})")
+    js = one(js, "title:`Known people today`,", "title:dy?`Known people on ${dn}`:`Known people today`,")
+    js = one(js, "w.jsx(NqGridTable,{people:D.people,", "w.jsx(NqGridTable,{day:dy,people:D.people,")
+    js = one(js, "function NqGridTable({people:P,", "function NqGridTable({day:dy,people:P,")
+    js = one(js, "children:`No known people yet today.`", "children:dy?`No known people on this day.`:`No known people yet today.`")
+    js = one(js, "description:D.entries.length>=200?`The latest 200 who came in or out today, newest first.`:`Who came in and who came out today, newest first.`,",
+                 "description:`${D.entries.length>=200?`The latest 200 who came in or out`:`Who came in and who came out`} ${dy?`on ${dn}`:`today`}, newest first.`,")
+    js = one(js, "children:W||flt!==`all`?`Nothing to show for this choice today.`:`Nobody yet today.`", "children:W||flt!==`all`?`Nothing to show for this choice${dy?``:` today`}.`:dy?`Nobody came in or out on this day.`:`Nobody yet today.`")
+    js = one(js, "function NqLast({cam:c,", "function NqLast({day:dy,last:PE,cam:c,")
+    js = one(js, "dir:DR,small:SM}){let[q,R]=", "dir:DR,small:SM}){let[q0,R]=")
+    js = one(js, ",e=q?.entries?.[0],P=r.useRef(null),li=(L??[])", ",q=dy?null:q0,e=dy?PE:q?.entries?.[0],P=r.useRef(null),li=(L??[])")
+    js = one(js, "children:DR===`out`?`Nobody came out yet today`:t(`noEntryYet`)})]})}function NqInOut(", "children:dy?(DR===`out`?`Nobody came out on this day`:`Nobody came in on this day`):DR===`out`?`Nobody came out yet today`:t(`noEntryYet`)})]})}function NqInOut(")
+    js = one(js, "d(`/api/camview?cam=${c.id}&day=${wt(new Date)}&dir=${DR??`in`}`,2e3)", "d(`/api/camview?cam=${c.id}&day=${dy||wt(new Date)}&dir=${DR??`in`}`,dy?2e4:2e3)")
+    # 58) Department report over more than one day: the graph shows the totals of each date, the people list the totals of
+    #     each person with the average first in, last out and time per day (also in the CSV and the summary of one person)
+    js = one(js, "tiles=items=>w.jsx(`div`,{className:`grid gap-3`,style:{gridTemplateColumns:`repeat(auto-fit,minmax(180px,1fr))`},",
+                 "Days=L=>{let mx=Math.max(1,...L.map(x=>Math.max(x.in,x.out))),few=L.length<=16,sum=k=>L.reduce((a,x)=>a+x[k],0),dt=(x,o)=>new Date(x+`T12:00:00`).toLocaleDateString(`en-GB`,o),"
+                 "key=(c,t)=>w.jsxs(`span`,{className:`inline-flex items-center gap-1.5`,children:[w.jsx(`span`,{style:{width:`10px`,height:`10px`,borderRadius:`2px`,background:c}}),t]}),"
+                 "bar=(v,c)=>w.jsxs(`div`,{style:{flex:`0 1 28px`,minWidth:0,height:`100%`,display:`flex`,flexDirection:`column`,justifyContent:`flex-end`,alignItems:`center`},children:[few&&v?w.jsx(`span`,{className:`num text-xs font-semibold`,children:v}):null,w.jsx(`div`,{style:{width:`100%`,height:`${v/mx*130}px`,minHeight:v?`3px`:0,background:c,borderRadius:`4px 4px 0 0`}})]});"
+                 "return w.jsxs(`div`,{children:[w.jsxs(`div`,{className:`flex gap-4 text-xs text-muted`,style:{marginBottom:`8px`},children:[key(`#7c3aed`,`Coming in: ${sum(`in`)}`),key(`#f97316`,`Going out: ${sum(`out`)}`)]}),"
+                 "w.jsx(`div`,{style:{overflowX:`auto`},children:w.jsx(`div`,{style:{display:`flex`,gap:few?`8px`:`4px`},children:L.map((x,k)=>w.jsxs(`div`,{title:`${dt(x.day,{weekday:`short`,day:`numeric`,month:`short`,year:`numeric`})}: ${x.in} came in, ${x.out} went out`,style:{flex:1,minWidth:few?`48px`:`26px`},children:["
+                 "w.jsxs(`div`,{className:`border-b border-line`,style:{height:`150px`,display:`flex`,justifyContent:`center`,alignItems:`flex-end`,gap:`2px`},children:[bar(x.in,`#7c3aed`),bar(x.out,`#f97316`)]}),"
+                 "w.jsxs(`div`,{className:`text-xs text-muted`,style:{textAlign:`center`,marginTop:`4px`,whiteSpace:`nowrap`},children:[w.jsx(`div`,{children:few?dt(x.day,{weekday:`short`}):Number(x.day.slice(8))}),w.jsx(`div`,{children:few?dt(x.day,{day:`numeric`,month:`short`}):!k||x.day.endsWith(`-01`)?dt(x.day,{month:`short`}):`\\xA0`})]})]},x.day))})})]})},"
+                 "nqOf=(v,n,all)=>v==null?`–`:n<all?w.jsxs(`span`,{children:[v,w.jsx(`span`,{className:`text-xs text-muted`,children:` (${n} of ${all} days)`})]}):v,"
+                 "tiles=items=>w.jsx(`div`,{className:`grid gap-3`,style:{gridTemplateColumns:`repeat(auto-fit,minmax(180px,1fr))`},")
+    js = one(js, "title:`People coming in and going out by hour`,", "title:D.by_day?`People coming in and going out by date`:`People coming in and going out by hour`,")
+    js = one(js, "children:Hours(D.hours,D.hours_out??Array(24).fill(0))", "children:D.by_day?(D.by_day.some(x=>x.in||x.out)?Days(D.by_day):msg(`Nobody came in or went out in this period.`)):Hours(D.hours,D.hours_out??Array(24).fill(0))")
+    js = one(js, "(not recognised by face). Click a person for their report.`:`Click a person for their report.`,",
+                 "(not recognised by face). Click a person for their report.${D.by_day?nqAvgNote:``}`:`Click a person for their report.${D.by_day?nqAvgNote:``}`,")
+    js = one(js, "nqOf=(v,n,all)=>", "nqAvgNote=` Averages are taken over each day’s first in and last out. “–” means the person was not recognised at that door.`,nqOf=(v,n,all)=>")
+    js = one(js, "[[`Person`,`Visits`,`Total minutes`,`First in`,`Last out`],...D.people.map(x=>[x.name,x.visits,x.minutes,tm(x.first_in),tm(x.last_out)]),[`Unknown people`,D.unknown,``,``,``]]",
+                 "D.by_day?[[`Person`,`Days came`,`Total visits`,`Total minutes`,`Avg minutes per day`,`Avg first in`,`Avg last out`,`Days with last out`],...D.people.map(x=>[x.name,x.avg.days,x.visits,x.avg.min_days?x.minutes:``,x.avg.min??``,x.avg.in??``,x.avg.out??``,x.avg.out_days]),[`Unknown people`,``,D.unknown,``,``,``,``,``],[],[`Date`,`Came in`,`Went out`],...D.by_day.map(x=>[x.day,x.in,x.out])]"
+                 ":[[`Person`,`Visits`,`Total minutes`,`First in`,`Last out`],...D.people.map(x=>[x.name,x.visits,x.minutes,tm(x.first_in),tm(x.last_out)]),[`Unknown people`,D.unknown,``,``,``]]")
+    js = one(js, "D.people.length?Tbl([`Person`,`Visits`,`Total time`,`First in`,`Last out`],",
+                 "D.people.length?D.by_day?Tbl([`Person`,`Days came`,`Total visits`,`Total time`,`Avg time per day`,`Avg first in`,`Avg last out`],D.people.map(({avg:a,...x})=>[x.name,a.days,x.visits,a.min_days?hm(x.minutes):`–`,nqOf(a.min==null?null:hm(a.min),a.min_days,a.days),nqOf(a.in,a.in_days,a.days),nqOf(a.out,a.out_days,a.days)]),k=>setWho(D.people[k].name)):Tbl([`Person`,`Visits`,`Total time`,`First in`,`Last out`],")
+    js = one(js, "children:`${s.visits} visit${s.visits===1?``:`s`} · first in ${tm(s.first_in)} · last out ${tm(s.last_out)}`",
+                 "children:R.from===R.to?`${s.visits} visit${s.visits===1?``:`s`} · first in ${tm(s.first_in)} · last out ${tm(s.last_out)}`:`${s.visits} visit${s.visits===1?``:`s`} on ${s.avg.days} day${s.avg.days===1?``:`s`} · avg first in ${s.avg.in??`–`} · avg last out ${s.avg.out??`–`} · avg per day ${hm(s.avg.min)}`")
+    # 59) Department report: the people list scrolls inside its card (about 8 people at a time), the headings stay in view
+    js = one(js, "Tbl=(heads,rows,onRow)=>w.jsx(`div`,{style:{overflowX:`auto`},", "Tbl=(heads,rows,onRow,mh)=>w.jsx(`div`,{style:mh?{maxHeight:mh,overflow:`auto`}:{overflowX:`auto`},")
+    js = one(js, "children:heads.map(h=>w.jsx(`th`,{className:`font-medium`,style:cell,children:h},h))", "children:heads.map(h=>w.jsx(`th`,{className:mh?`font-medium bg-panel`:`font-medium`,style:mh?{...cell,position:`sticky`,top:0,zIndex:1}:cell,children:h},h))")
+    js = one(js, "nqOf(a.out,a.out_days,a.days)]),k=>setWho(D.people[k].name))", "nqOf(a.out,a.out_days,a.days)]),k=>setWho(D.people[k].name),`340px`)")
+    js = one(js, "D.people.map(x=>[x.name,x.visits,hm(x.minutes),tm(x.first_in),tm(x.last_out)]),k=>setWho(D.people[k].name))", "D.people.map(x=>[x.name,x.visits,hm(x.minutes),tm(x.first_in),tm(x.last_out)]),k=>setWho(D.people[k].name),`340px`)")
+    js = one(js, "w.jsx(I,{icon:`users`,title:`Inside now`,count:D.inside.length}),w.jsx(we,{children:msg(D.inside.join(`, `))})",
+                 "w.jsx(I,{icon:`users`,title:`Inside now`,description:`Known people who came in today and have not been seen going out. Click a person for their report.`,count:D.inside.length}),"
+                 "w.jsx(we,{children:Tbl([`Person`,`Came in`,`Inside for`],D.inside_list.map(x=>[x.name,tm(x.in),hm(x.minutes)]),k=>setWho(D.inside_list[k].name),`340px`)})")
     return js
 
 
@@ -1346,6 +1420,88 @@ def patch_main(js):
                  "      if (this.running(id) && await this.nqFrozen(id, x, nqSlept)) continue;\n      if (this.running(id)) {")
     js = one(js, "    error: engines.cabin.get(c.id)?.d?.camera_error ?? null\n  }));",
                  "    error: engines.cabin.get(c.id)?.d?.camera_error ?? null,\n    lost: (engines.cabin.get(c.id)?.d?.frame_age_s ?? 0) > 10\n  }));")
+    # 57) Camera grid of a chosen day: the same rows as the report of that day, also from cameras that left the department since
+    js = one(js, "  return { today: localDay(), departments: db.prepare(\"select id, name from departments order by name collate nocase\").all().map((dp) => {\n    const entries = [], list = [], pick = q.get(\"dept\");",
+                 "  const asked = q.get(\"day\") ?? \"\", day = DAY.test(asked) && asked < localDay() ? asked : localDay(), past = day !== localDay();\n"
+                 "  return { today: localDay(), day, nodept: past ? db.prepare(\"select count(*) as n from crossings where day = ? and dept_id is null and dir in ('in', 'out')\").get(day).n : 0, departments: db.prepare(\"select id, name from departments order by name collate nocase\").all().map((dp) => {\n    const entries = [], list = [], pick = q.get(\"dept\");")
+    js = one(js, "    const mine = new Map(db.prepare(\"select id, camera_id || dir as k from crossings where day = ? and dept_id = ?\").all(localDay(), dp.id).map((x) => [x.id, x.k]));",
+                 "    const rows = db.prepare(\"select id, camera_id, at, dir, name, line_name, photo, frame, checked from crossings where day = ? and dept_id = ? and dir in ('in', 'out')\").all(day, dp.id);\n"
+                 "    const mine = new Map(rows.map((x) => [x.id, x.camera_id + x.dir]));")
+    js = one(js, "    for (const c of all.filter((x) => x.settings.dept_id === dp.id)) {\n      const v = nqCamview({ query: new URLSearchParams({ cam: c.id, dir: c.settings.door }) });\n      if (v.cam?.id !== c.id) continue;   // camera switched off\n",
+                 "    for (const c of all.filter((x) => x.settings.dept_id === dp.id)) {\n      const v = nqCamview({ query: new URLSearchParams({ cam: c.id, dir: c.settings.door, day }) });\n      if (v.cam?.id !== c.id) continue;   // camera switched off\n")
+    js = one(js, "if (mine.has(e.id)) entries.push({ ...e, _cam: c.name });", "if (mine.has(e.id)) entries.push({ ...e, camera_id: c.id, _cam: c.name });")
+    js = one(js, "    entries.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0);\n    const r = nqDetail(new URLSearchParams({ dept: dp.id }));",
+                 "    if (past) {\n"
+                 "      const have = new Set(entries.map((e) => e.id)), left = rows.filter((x) => !have.has(x.id)), names = new Map(db.prepare(\"select id, name from cameras\").all().map((x) => [x.id, x.name]));\n"
+                 "      for (const x of left) entries.push({ ...x, faces: [], face_name: null, _cam: names.get(x.camera_id) ?? \"Removed camera\" });\n"
+                 "      for (const { camera_id: id, dir: door } of left) if (!list.some((c) => c.id === id && c.door === door))   // was the other door that day, or left the department\n"
+                 "        list.push({ id, name: names.get(id) ?? \"Removed camera\", ai: false, ai_on: false, count_lines: [], door, totals: { in: num(id + \"in\"), out: num(id + \"out\") } });\n"
+                 "    }\n"
+                 "    entries.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0);\n"
+                 "    if (past) for (const c of list) c.last = entries.find((e) => e.camera_id === c.id && e.dir === c.door) ?? null;\n"
+                 "    const r = nqDetail(new URLSearchParams({ dept: dp.id, from: day, to: day }));")
+    # 58) Department report over more than one day: totals of each date, and each person's averages per day
+    js = one(js, "function nqDetail(q) {",
+"""// Averages over the days a person came: each day's first in and last out as the report of that day shows them
+function nqDayStats(vs) {
+  const by = {};
+  for (const v of vs) {
+    const d = by[v.day] ??= { in: null, out: null, now: false, min: 0, timed: false };
+    if (v.in && (!d.in || v.in < d.in)) d.in = v.in;
+    if (v.out && (v.how === "left" || v.how === "entry not seen") && (!d.out || v.out > d.out)) d.out = v.out;
+    if (v.how === "inside now") d.now = true;
+    if (v.in && v.out && (v.how === "left" || v.how.startsWith("auto-exit"))) { d.min += v.minutes; d.timed = true; }
+  }
+  const ds = Object.values(by), mm = (x) => Number(x.slice(11, 13)) * 60 + Number(x.slice(14, 16)), mean = (a) => a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length) : null;
+  const clock = (m) => m == null ? null : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const ins = ds.filter((d) => d.in).map((d) => mm(d.in)), outs = ds.filter((d) => d.out && !d.now).map((d) => mm(d.out)), mins = ds.filter((d) => d.timed).map((d) => d.min);
+  return { days: ds.length, in: clock(mean(ins)), in_days: ins.length, out: clock(mean(outs)), out_days: outs.length, min: mean(mins), min_days: mins.length };
+}
+// Everyone (known and unknown) in and out on each date; over a month, only from the first to the last date with somebody
+function nqByDay(ev, dep, from, to) {
+  const m = {}, list = [], D = 864e5;
+  for (const e of ev) if (e.dept_id === dep) (m[e.day] ??= { in: 0, out: 0 })[e.dir]++;
+  let a = from, z = to;
+  if ((Date.parse(to) - Date.parse(from)) / D > 31) { const k = Object.keys(m).sort(); if (!k.length) return []; a = k[0]; z = k[k.length - 1]; }
+  for (let t = Date.parse(a); t <= Date.parse(z); t += D) { const day = new Date(t).toISOString().slice(0, 10); list.push({ day, in: m[day]?.in ?? 0, out: m[day]?.out ?? 0 }); }
+  return list;
+}
+function nqDetail(q) {""")
+    js = one(js, "    const p = people[name] ??= { name, visits: 0, minutes: 0, first_in: null, last_out: null };\n    p.visits++; visits++;",
+                 "    const p = people[name] ??= { name, visits: 0, minutes: 0, first_in: null, last_out: null };\n    p.visits++; visits++; if (from !== to) (p.avg ??= []).push(v);")
+    js = one(js, "  return { from, to, demo, dept_id: dep, dept: deps[dep], visits, unknown,",
+                 "  for (const p of Object.values(people)) if (p.avg) p.avg = nqDayStats(p.avg);\n  return { from, to, demo, by_day: from === to ? null : nqByDay(ev, dep, from, to), dept_id: dep, dept: deps[dep], visits, unknown,")
+    js = one(js, "  return { person, from, to, demo, dept_name:", "  for (const s of Object.values(sum)) s.avg = nqDayStats(visits.filter((v) => v.dept === s.dept));\n  return { person, from, to, demo, dept_name:")
+    js = one(js, "function nqDeptBody(D) {",
+"""function nqDaysIO(all) {
+  if (!all.some((x) => x.in || x.out)) return `<p class="muted">Nobody came in or went out during this period.</p>`;
+  const mx = Math.max(1, ...all.map((x) => Math.max(x.in, x.out))), sum = (k) => all.reduce((a, x) => a + x[k], 0), rows = [], few = all.length <= 16;
+  const dt = (x, o) => new Date(x + "T12:00:00").toLocaleDateString("en-GB", o);
+  const bar = (v, c) => `<i style="display:block;flex:0 1 26px;position:relative;height:${Math.round(v * 100 / mx)}%;background:${c};border-radius:2px 2px 0 0">${v ? `<b style="position:absolute;top:-13px;left:-4px;right:-4px;text-align:center;font-size:${few ? 7.5 : 6}pt;font-style:normal;color:#374151">${v}</b>` : ""}</i>`;
+  const key = (c, t) => `<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};vertical-align:-1px"></span> ${t}`;
+  for (let k = 0; k < all.length; k += 31) {
+    const L = all.slice(k, k + 31), pad = all.length > 31 ? "<span style=\\"flex:1\\"></span>".repeat(31 - L.length) : "";
+    rows.push(`<div style="page-break-inside:avoid;margin-bottom:8px"><div style="display:flex;align-items:flex-end;gap:4px;height:110px;border-bottom:1px solid #d1d5db;padding-top:14px">` +
+      L.map((x) => `<span style="flex:1;display:flex;justify-content:center;align-items:flex-end;gap:1px;height:100%">${bar(x.in, "#14b8a6")}${bar(x.out, "#f97316")}</span>`).join("") + pad + `</div><div class="hl">` +
+      L.map((x, i) => `<span>${few ? dt(x.day, { weekday: "short" }) + "<br>" + dt(x.day, { day: "numeric", month: "short" }) : Number(x.day.slice(8)) + (!i || x.day.endsWith("-01") ? "<br>" + dt(x.day, { month: "short" }) : "")}</span>`).join("") + pad + `</div></div>`);
+  }
+  return `<p style="font-size:9pt;margin:2px 0 4px">${key("#14b8a6", "Coming in: " + sum("in"))} &nbsp;&nbsp; ${key("#f97316", "Going out: " + sum("out"))}</p>` + rows.join("");
+}
+const nqOf = (v, n, all) => v == null ? "–" : v + (n < all ? ` <span class="muted" style="font-size:8pt">(${n} of ${all} days)</span>` : "");
+function nqPeopleRange(D) {
+  return `<table><tr><th>Person</th><th class="num">Days came</th><th class="num">Total visits</th><th class="num">Total time</th><th>Avg time per day</th><th>Avg first in</th><th>Avg last out</th></tr>` +
+    D.people.map(({ avg: a, ...p }) => `<tr><td>${nqEsc(p.name)}</td><td class="num">${a.days}</td><td class="num">${p.visits}</td><td class="num">${a.min_days ? nqHm(p.minutes) : "–"}</td><td>${nqOf(a.min == null ? null : nqHm(a.min), a.min_days, a.days)}</td><td>${nqOf(a.in, a.in_days, a.days)}</td><td>${nqOf(a.out, a.out_days, a.days)}</td></tr>`).join("") +
+    `<tr><td><i>Unknown people</i></td><td></td><td class="num">${D.unknown}</td><td colspan="4"></td></tr></table><p class="muted" style="font-size:8.5pt">Averages are taken over each day's first in and last out. "–" = the person was not recognised at that door.</p>`;
+}
+function nqDeptBody(D) {""")
+    js = one(js, "    `<h2>People coming in and going out by hour</h2>${nqHoursIO(D.hours, D.hours_out)}` +", "    (D.by_day ? `<h2>People coming in and going out by date</h2>${nqDaysIO(D.by_day)}` : `<h2>People coming in and going out by hour</h2>${nqHoursIO(D.hours, D.hours_out)}`) +")
+    js = one(js, "(D.people.length || D.unknown ? `<table><tr><th>Person</th>", "(D.by_day && (D.people.length || D.unknown) ? nqPeopleRange(D) : D.people.length || D.unknown ? `<table><tr><th>Person</th>")
+    js = one(js, "<th class=\"num\">Time</th><th>Share</th><th>First in</th><th>Last out</th></tr>`", "<th class=\"num\">Time</th><th>Share</th><th>${P.from === P.to ? \"First in\" : \"Avg first in\"}</th><th>${P.from === P.to ? \"Last out\" : \"Avg last out\"}</th></tr>`")
+    js = one(js, "<td>${nqBar(s.minutes, mx)}</td><td>${nqDt(s.first_in)}</td><td>${nqDt(s.last_out)}</td>", "<td>${nqBar(s.minutes, mx)}</td><td>${P.from === P.to ? nqDt(s.first_in) : nqOf(s.avg.in, s.avg.in_days, s.avg.days)}</td><td>${P.from === P.to ? nqDt(s.last_out) : nqOf(s.avg.out, s.avg.out_days, s.avg.days)}</td>")
+    # 59) who is inside now, with the time they came in (the list on the report page)
+    js = one(js, "    if (v.how === \"inside now\") inside.push(name);", "    if (v.how === \"inside now\") { inside.push(name); inside_list.push({ name, in: v.in, minutes: v.minutes }); }")
+    js = one(js, "  const hours = Array(24).fill(0), people = {}, inside = [];", "  const hours = Array(24).fill(0), people = {}, inside = [], inside_list = [];")
+    js = one(js, "hours, hours_out, inside, people: Object.values(people)", "hours, hours_out, inside, inside_list: inside_list.sort((a, b) => a.in < b.in ? 1 : -1), people: Object.values(people)")
     return js
 
 
