@@ -748,6 +748,28 @@ def patch_js(js):
     js = one(js, "bk=ne??(e.frame?s(`/crossings/${e.frame}`):null);if(!sc)return bk&&a(bk);let im=new Image;im.onload=()=>a(sc);im.onerror=()=>bk&&a(bk);im.src=sc}",
                  "go=l=>{if(!l.length)return ne&&a(ne);let im=new Image;im.onload=()=>a(l[0]);im.onerror=()=>go(l.slice(1));im.src=l[0]};"
                  "go([sc,e.frame?s(`/crossings/${e.frame}`):null].filter(Boolean))}")
+    # 55) line editor: on an OUT camera the arrow is orange and points the way people leave (that is what it saves), with a
+    #     note; a line drawn again keeps the direction of the one before it (it used to depend on which end was clicked first)
+    js = one(js, "function xt({l:e,W:t,H:n,n:r,tx:i,onGrab:a}){let o=",
+                 "function nqSide(l,a,b,W,H){if(!l)return 1;let n=(p,q)=>[-(q[1]-p[1])*H,(q[0]-p[0])*W],u=n(l.a,l.b),v=n(a,b);return(u[0]*v[0]+u[1]*v[1])*l.in>=0?1:-1}"
+                 "function xt({l:e,W:t,H:n,n:r,tx:i,onGrab:a,door:nd}){let no=nd===`out`,nc=no?`#f97316`:`#22c55e`;no&&(e={...e,in:-e.in});let o=")
+    js = one(js, "x2:v[0],y2:v[1],stroke:`#22c55e`,strokeWidth:.6*o,strokeLinecap:`round`}),w.jsx(`polygon`,{points:`${v[0]},${v[1]} ${b(1)} ${b(-1)}`,fill:`#22c55e`}),"
+                 "x(g+m*10*o,_+h*10*o,i(`inside`),`#4ade80`),x(g-m*6*o,_-h*6*o,i(`outside`),`#fca5a5`),",
+                 "x2:v[0],y2:v[1],stroke:nc,strokeWidth:.6*o,strokeLinecap:`round`}),w.jsx(`polygon`,{points:`${v[0]},${v[1]} ${b(1)} ${b(-1)}`,fill:nc}),"
+                 "x(g+m*10*o,_+h*10*o,i(no?`outside`:`inside`),no?`#fdba74`:`#4ade80`),x(g-m*6*o,_-h*6*o,i(no?`inside`:`outside`),no?`#86efac`:`#fca5a5`),")
+    js = one(js, "k=r.useRef(null),A=r.useRef(null);r.useEffect(()=>{c&&(O(null),y(null),_(!1),l(`/api/counter/lines/${c}`).then(e=>{e&&(h(e.lines),p({name:e.name,ai_on:e.ai_on,ai:e.ai}))}))},[c])",
+                 "k=r.useRef(null),A=r.useRef(null),nqL=r.useRef(null);r.useEffect(()=>{c&&(nqL.current=null,O(null),y(null),_(!1),l(`/api/counter/lines/${c}`).then(e=>{e&&(nqL.current=e.lines[0]??null,h(e.lines),p({name:e.name,ai_on:e.ai_on,ai:e.ai,door:e.door}))}))},[c])")
+    js = one(js, "name:e(`lineN`,{n:r}),a:v.a,b:n,in:1}", "name:e(`lineN`,{n:r}),a:v.a,b:n,in:nqSide(m[0]??nqL.current,v.a,n,te,ne)}")
+    js = one(js, "w.jsx(xt,{l:t,W:te,H:ne,n:n+1,tx:e,onGrab:", "w.jsx(xt,{l:t,W:te,H:ne,n:n+1,tx:e,door:f?.door,onGrab:")
+    js = one(js, "icon:`trash`,onClick:()=>ie(m.filter((e,t)=>t!==n)),children:e(`del`)}),", "icon:`trash`,onClick:()=>{nqL.current=t;ie(m.filter((e,t)=>t!==n))},children:e(`del`)}),")
+    js = one(js, "title:e(`linesOf`,{n:f?.name??``}),description:e(`linesHelp`),",
+                 "title:e(`linesOf`,{n:f?.name??``}),description:f?.door===`out`?`Click two points to draw a line across the door or passage, where people's feet are visible. The orange arrow points to the outside: people walking that way are counted as coming out.`:e(`linesHelp`),")
+    js = one(js, "children:v.a?e(`clickB`):e(`clickA`)}),",
+                 "children:v.a?e(`clickB`):e(`clickA`)}),!v&&m.length>0&&f?.door&&w.jsx(et,{tone:`info`,icon:`info`,children:f.door===`out`?"
+                 "`This is an OUT camera. Only people who walk the way the orange arrow points are saved, as Came out. If people leave the other way, click ${e(`swap`)}, then ${e(`save`)}.`:"
+                 "`This is an IN camera. Only people who walk the way the green arrow points are saved, as Came in. If people come in the other way, click ${e(`swap`)}, then ${e(`save`)}.`}),")
+    # 56) sidebar: a camera without pictures says so (it kept showing the last speed, "9 fps", for hours)
+    js = one(js, "children:c.error?`camera error`:c.fps==null?", "children:c.lost?`reconnecting…`:c.error?`camera error`:c.fps==null?")
     return js
 
 
@@ -1309,6 +1331,21 @@ def patch_main(js):
     # 53) check lines: up to 4 extra lines per counting line; a person counts only after crossing all of them
     js = one(js, "    in: Number(l.in) === -1 ? -1 : 1\n  }));",
                  "    in: Number(l.in) === -1 ? -1 : 1,\n    ...Array.isArray(l.checks) && l.checks.length ? { checks: l.checks.slice(0, 4).map((k) => ({ a: xy(k.a), b: xy(k.b) })) } : {}\n  }));")
+    # 55) the line editor knows whether the camera is a department's In or Out camera
+    js = one(js, "lines: countLines(c), ai_on: !!c.ai_on, ai: engines.running(c.id), can_ai: c.canAi };",
+                 "lines: countLines(c), ai_on: !!c.ai_on, ai: engines.running(c.id), can_ai: c.canAi, door: c.settings?.dept_id && (c.settings.door === \"in\" || c.settings.door === \"out\") ? c.settings.door : null };")
+    # 56) a frozen AI engine (it runs but does not answer, or its camera stands still and it did not notice) is stopped here;
+    #     the watchdog then starts it again. Before, only an engine that had ended was started again.
+    js = one(js, "  async watchdog() {\n    for (const [id, x] of [...this.procs]) {\n      const cr = this.crashes.get(id) ?? { n: 0, next: 0 };\n      if (this.running(id)) {",
+                 "  async nqFrozen(id, x, slept) {\n    const t = Date.now();\n    if (slept) { x.nqOk = t; x.nqAge = 0; }\n"
+                 "    if (t - (x.nqAsk ?? 0) > 15e3) {\n      x.nqAsk = t;\n      engineGet(x.port, \"/api/cabin\", 1e4).then((b) => {\n        const d = JSON.parse(b.toString(\"utf-8\"));\n"
+                 "        x.nqOk = Date.now(); x.nqAge = d.camera_error ? 0 : d.frame_age_s ?? 0;\n      }).catch(() => { });\n    }\n"
+                 "    const deaf = t - Math.max(x.nqOk ?? 0, x.started + 18e4) > 12e4, still = (x.nqAge ?? 0) > 180;\n    if (t - x.started < 18e4 || !deaf && !still) return false;\n"
+                 "    log.warn(`AI on ${id} is frozen (${deaf ? \"does not answer\" : `no picture for ${Math.round(x.nqAge)} s`}): restarting it`);\n    await this.stop(id);\n    return true;\n  }\n"
+                 "  async watchdog() {\n    const nqT = Date.now(), nqSlept = nqT - (this.nqTick ?? nqT) > 6e4;\n    this.nqTick = nqT;\n    for (const [id, x] of [...this.procs]) {\n      const cr = this.crashes.get(id) ?? { n: 0, next: 0 };\n"
+                 "      if (this.running(id) && await this.nqFrozen(id, x, nqSlept)) continue;\n      if (this.running(id)) {")
+    js = one(js, "    error: engines.cabin.get(c.id)?.d?.camera_error ?? null\n  }));",
+                 "    error: engines.cabin.get(c.id)?.d?.camera_error ?? null,\n    lost: (engines.cabin.get(c.id)?.d?.frame_age_s ?? 0) > 10\n  }));")
     return js
 
 

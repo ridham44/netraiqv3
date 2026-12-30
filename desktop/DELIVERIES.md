@@ -1,6 +1,6 @@
 # NetraIQ WorkPass delivery log
 
-As of 29 Dec 2026. The live copy, which the team edits, is the Claude Doc "NetraIQ WorkPass delivery log". This file is a snapshot kept with the code.
+As of 30 Dec 2026. The live copy, which the team edits, is the Claude Doc "NetraIQ WorkPass delivery log". This file is a snapshot kept with the code.
 
 Add one row for every exe handed to a client, newest first. Two kinds of exe exist:
 
@@ -11,9 +11,10 @@ Add one row for every exe handed to a client, newest first. Two kinds of exe exi
 
 | Date delivered | Client | File delivered | Type | Version | Notes |
 | --- | --- | --- | --- | --- | --- |
+| 30 Dec 2026 | Rajkot client | NetraIQ-WorkPass-Client-Update-1.0.1-dept37.exe | Update | dept37 | 6.1 MB. Check lines against wrong In or Out counts (to be added on each camera), full-body photo of the same moment. Reported as installed on 30 Dec. Next for Rajkot: dept39. |
 | 29 Dec 2026 | Work24 | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept38.exe | Update | dept38 | 6.1 MB. Photos on older entries open the whole camera picture, not a zoomed face. Carries the NVR password once. |
 | 29 Dec 2026 | Work24 | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept37.exe | Update | dept37 | 6.1 MB. Check lines against wrong In or Out counts, full-body photo of the same moment, Edit line in Camera grid. Check lines must be added on each camera. Carries the NVR password once. |
-| 29 Dec 2026 | Rajkot client | NetraIQ-WorkPass-Client-Update-1.0.1-dept35.exe | Update | dept35 | 6.1 MB. Clicking a photo opens the same photo, large. Next for Rajkot: dept37. |
+| 29 Dec 2026 | Rajkot client | NetraIQ-WorkPass-Client-Update-1.0.1-dept35.exe | Update | dept35 | 6.1 MB. Clicking a photo opens the same photo, large. |
 | 29 Dec 2026 | Rajkot client | NetraIQ-WorkPass-Client-Update-1.0.1-dept34.exe | Update | dept34 | 141.0 MB. Everything since dept28, with the AI files for the graphics card. No Work24 data, no password. |
 | 29 Dec 2026 | Work24 | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept33.exe | Update | dept33 | 141.0 MB. Camera grid page, more AI on the graphics card, Camera view freeze fix. Carries the NVR password once. |
 | 28 Dec 2026 | Work24 | NetraIQ-WorkPass-Work24-Update-1.0.1-w24.dept31.exe | Update | dept31 | 118.3 MB. AuraFace face recogniser (half size), ghost filter, stricter counting. First start takes several minutes while the face data is prepared once. |
@@ -30,8 +31,9 @@ Each version includes everything in the versions below it.
 
 | Version | Built | What it added |
 | --- | --- | --- |
+| dept39 | 30 Dec 2026 | Built for Work24 (6.1 MB, needs dept33 or newer) and Rajkot (6.1 MB, needs dept34 or newer), not delivered yet. A camera connection that freezes (inside the video decoder, where no time limit reaches it) no longer needs a restart of the whole app: `camera_guard` in `cabin_monitor.py` ends that camera's engine after 30 s without a sign of life and the app starts it again; crossings waiting for a name are saved first. After two freezes in a day the video is decoded on the processor. The app also restarts an engine that does not answer for 2 minutes. The sidebar says "reconnecting" instead of the last speed. Line editor: orange arrow in the leaving direction on an Out camera, with a note; a line drawn again keeps its direction. The photo of a crossing is taken within 3 s of it (`cross_photo`). The Rajkot file also brings dept38. |
 | dept38 | 29 Dec 2026 | Delivered to Work24 on 29 Dec 2026. Work24 only so far (6.1 MB, needs dept33 or newer on the PC). Clicking a photo on an entry with no picture of the same moment (from before dept36 or dept37) opens the whole camera picture saved at the line, not a zoomed face. The photo itself opens only when that picture is gone too. |
-| dept37 | 29 Dec 2026 | Delivered to Work24 on 29 Dec 2026. Not sent to Rajkot yet. Work24 (6.1 MB, needs dept33 or newer) and Rajkot (6.1 MB, needs dept34 or newer). Check lines against wrong In or Out counts: up to 4 red lines beside a counting line (`checks` in the line's settings); a person counts only after crossing all of them (`gate_cross` in `cabin_monitor.py`). Turning back half way is not counted. Cameras with one line: a wrong first glimpse is taken back when the person walks the other way. The Work24 file also brings the dept35 and dept36 photo changes. |
+| dept37 | 29 Dec 2026 | Delivered to Work24 on 29 Dec 2026 and to the Rajkot client on 30 Dec 2026. Work24 (6.1 MB, needs dept33 or newer) and Rajkot (6.1 MB, needs dept34 or newer). Check lines against wrong In or Out counts: up to 4 red lines beside a counting line (`checks` in the line's settings); a person counts only after crossing all of them (`gate_cross` in `cabin_monitor.py`). Turning back half way is not counted. Cameras with one line: a wrong first glimpse is taken back when the person walks the other way. The Work24 file also brings the dept35 and dept36 photo changes. |
 | dept36 | 29 Dec 2026 | Never sent, replaced by dept37. Rajkot only (6.1 MB, needs dept34 or dept35 on the PC). Clicking a person's photo opens the whole camera picture from the moment that photo was taken (`<face>_f.jpg`, or `..._w.jpg` for a crossing). Entries from before the update open the photo itself. Face photo names carry the time, so one person's photos never overwrite another's after a restart. Deleting face photos on the Staff page removes every copy. |
 | dept35 | 29 Dec 2026 | Rajkot only (6.1 MB, needs dept34 on the PC). Clicking a person's photo opens that same photo, large, instead of the separate picture of the whole camera scene. |
 | dept34 | 29 Dec 2026 | Delivered to the Rajkot client on 29 Dec 2026; the Work24 file was never sent, replaced by dept37. Camera view page hidden from the menu for now. Camera grid has an "Edit line" (or "Draw line") button beside each camera, and the line editor has a "Back to Camera grid" button. The Work24 file is small (6.1 MB): it leaves out AuraFace and OpenVINO, which dept33 already installed, and stops with a message on a PC that does not have them (`makensis /DNEEDS=dept33`). The client file (141.0 MB) carries everything since dept28. |

@@ -306,6 +306,85 @@ def _reachable(url, timeout=4.0):
         return False
 
 
+GUARD_FILE = BASE / "camera.guard.json"        # restarts by camera_guard, kept over the restart
+GUARD_STUCK = float(CAM.get("stuck_s", 30))    # a step of the camera connection takes this long: frozen
+GUARD_LOST = float(CAM.get("lost_s", 600))     # no picture for this long although the camera answers: try a fresh start
+GUARD_AI = 180.0                               # pictures arrive but the analysis stands still
+ai_beat = [0.0]                                # last time the analysis finished a picture (monotonic)
+
+
+def guard_notes():
+    """{"stuck": [times], "lost": restarts in a row without a picture, "gpu": decode video on the graphics card?}"""
+    try:
+        d = json.loads(GUARD_FILE.read_text(encoding="utf-8"))
+        stuck = [float(t) for t in d.get("stuck") or [] if 0 <= time.time() - float(t) < 86400]
+        return {"stuck": stuck, "lost": int(d.get("lost") or 0), "gpu": len(stuck) < 2}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"stuck": [], "lost": 0, "gpu": True}
+
+
+def hard_exit(code):
+    """End this process at once, also when a thread is frozen inside the graphics driver (a normal exit would wait)."""
+    logging.shutdown()
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        k.TerminateProcess(ctypes.c_void_p(-1), code)
+    os._exit(code)
+
+
+def camera_guard(cam):
+    """A camera connection can freeze inside the video decoder or the network code, where no time limit reaches it: the
+    picture then stood still until the whole app was restarted. A frozen thread cannot be stopped, so this process ends
+    and the app starts it again within seconds (only this camera). Crossings still waiting for a name are saved first."""
+    def restart(why, note, flush=True):
+        log.error("GUARD  %s: restarting the AI of this camera", why)
+        try:
+            GUARD_FILE.write_text(json.dumps(note), encoding="utf-8")
+        except OSError:
+            pass
+        if flush:                                       # the analysis waits for pictures, so nobody else touches these
+            for save in (count_flush, seen_flush):
+                try:
+                    save(time.time() + 3600)
+                except Exception as ex:
+                    log.warning("GUARD  could not save waiting entries: %s", ex)
+        hard_exit(3)
+
+    last, start, good = time.monotonic(), time.monotonic(), 0.0
+    while True:
+        time.sleep(2)
+        m = time.monotonic()
+        if m - last > 15:                               # the PC slept (or stood still): everybody gets a new start
+            cam.beat, start, ai_beat[0] = max(cam.beat, m), m, m if ai_beat[0] else 0.0
+            log.info("GUARD  the computer was asleep or very busy for %.0f s", m - last)
+        last = m
+        age = time.time() - cam.snap[2] if cam.snap[2] else None
+        fresh = age is not None and age < 5
+        if fresh:
+            start = m                                   # the last time all was well
+            good = good or m
+            if good > 0 and m - good > 60:              # a minute of good pictures: forget the earlier tries
+                good = -1.0
+                if guard_notes()["lost"]:
+                    GUARD_FILE.write_text(json.dumps({**guard_notes(), "lost": 0}), encoding="utf-8")
+        else:
+            good = 0.0
+            if "not reachable" in (cam.error or ""):    # network or recorder is off: a fresh start would not help
+                start = m
+        if m - cam.beat > GUARD_STUCK:
+            n = guard_notes()
+            if cam.hw_try:
+                n["stuck"].append(time.time())
+            restart("camera frozen for %.0f s while %s" % (m - cam.beat, cam.step), n)
+        n = guard_notes()["lost"] if m - start > GUARD_LOST else 0
+        if m - start > GUARD_LOST * min(6, 2 ** n):
+            restart("no picture for %.0f min although the camera answers" % ((m - start) / 60), {**guard_notes(), "lost": n + 1})
+        if fresh and ai_beat[0] and m - ai_beat[0] > GUARD_AI:
+            restart("the analysis stands still for %.0f s" % (m - ai_beat[0]), guard_notes(), flush=False)
+
+
 class Camera(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
@@ -314,6 +393,13 @@ class Camera(threading.Thread):
         self.hw = False                       # video decoded on the graphics card
         self.fails, self.good_since = 0, None # failed connections in a row; when the present stream began
         self._hw_worked, self._hw_retry = False, 0.0
+        self.step, self.beat = "starting", time.monotonic() + 60  # what it is doing, and since when (camera_guard)
+        self.hw_try = False                            # this connection asks for the graphics card
+        self.hw_ok = guard_notes().get("gpu", True)    # False: the graphics card's video decoder froze twice in a day
+
+    def at(self, step, allow=0.0):
+        """Sign of life for camera_guard: this step may take `allow` seconds longer than usual."""
+        self.step, self.beat = step, time.monotonic() + allow
 
     def _pause(self):
         """Wait before the next connection: 3, 6, 12, 24, then 30 s, so an unreachable recorder (or one that refuses the
@@ -338,6 +424,7 @@ class Camera(threading.Thread):
                     self.frame, self.seq, self.error = frame, self.seq + 1, None
                     t = time.time()
                     self.snap = (frame, self.seq, t)
+                    self.at("reading the video")
                     if self.good_since is None:
                         self.good_since = t
             except _Reopen:                                 # planned reconnect: no error, no pause
@@ -346,7 +433,9 @@ class Camera(threading.Thread):
                 self.error = f"camera: {e}"
                 wait = self._pause()
                 log.error("%s (next try in %.0f s)", self.error, wait)
+                self.at("waiting for the next try", wait)
                 time.sleep(wait)
+                self.at("connecting", 45)
 
     def _picam(self):
         from picamera2 import Picamera2
@@ -382,7 +471,9 @@ class Camera(threading.Thread):
         # ONE connection (one login) per try: after a failure the next try may use the processor instead - every second
         # try when the graphics card never worked here, every third when it did (then the camera is the likely cause).
         hw = os.name == "nt" and str(MOD.get("accel", "auto")).lower() not in ("cpu", "off", "false", "0") \
-            and self.fails % (3 if self._hw_worked else 2) != (2 if self._hw_worked else 1)
+            and self.hw_ok and self.fails % (3 if self._hw_worked else 2) != (2 if self._hw_worked else 1)
+        self.hw_try = hw
+        self.at("connecting", 45)
         cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG,
                                ([cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY] if hw else []) + limits)
         try:
@@ -410,6 +501,7 @@ class Camera(threading.Thread):
                     self.fails, self._hw_retry = 0, time.time()
                     raise _Reopen()
         finally:
+            self.at("closing the video")
             cap.release()
 
     def _replay(self, path):
@@ -1038,6 +1130,23 @@ def _iou(a, b):
     return ix * iy / u if u > 0 else 0.0
 
 
+PHOTO_BEFORE, PHOTO_AFTER = float(CNT.get("photo_before_s", 3)), 3.0     # a crossing's photo: at most this long before / after it
+
+
+def cross_photo(e, now):
+    """The picture of a crossing: the person's best face photo while they walked over the line(s), else the moment of the
+    crossing itself. Never one from long before it (standing at the door, or walking the other way)."""
+    p = e["p"]
+    near = getattr(p, "photo_near", None)                    # (when, score, pictures) of the last few seconds
+    if near and -PHOTO_BEFORE <= near[0] - e["t"] <= PHOTO_AFTER and near[1] > e.get("face_score", 0):
+        e["face"], e["face_score"] = near[2], near[1]
+    best = getattr(p, "photo_score", 0)
+    if best >= 1000 and getattr(p, "photo_jpg", None) and -PHOTO_BEFORE <= getattr(p, "photo_at", 0) - e["t"] <= PHOTO_AFTER \
+            and (getattr(p, "photo_hires", False) or best >= e.get("face_score", 0)):
+        return p.photo_jpg                                   # cut from the full-resolution picture when there was one
+    return e.get("face") or e.get("jpg")
+
+
 def photo_step(p, frame, now):
     if p.box is None:
         return
@@ -1046,6 +1155,9 @@ def photo_step(p, frame, now):
     better = score > getattr(p, "photo_score", -1.0) * 1.05 and now - getattr(p, "photo_at", 0.0) >= 0.5
     if better:
         p.photo_jpg, p.photo_score, p.photo_at = count_photos(p, frame), score, now
+    near = getattr(p, "photo_near", None)
+    if fs and CNT_LINES and (near is None or now - near[0] > PHOTO_BEFORE or (score - 1000 > (near[1] - 1000) * 1.15 and now - near[0] >= 0.4)):   # 1000 + distance between the eyes
+        p.photo_near = (now, score, p.photo_jpg if better else count_photos(p, frame))
     want = getattr(p, "photo_want", None)
     # a full-resolution picture: at a better face moment, and once for anyone confirmed without one (a sharp body
     # photo beats the small video even when the face never shows)
@@ -1140,6 +1252,7 @@ def count_flush(now):
         return
     keep, confirm = [], CNT_CONFIRM
     for e in cnt_pending:
+        photo = cross_photo(e, now)
         if e["p"].hits < confirm:                 # not yet a confirmed person: wait, drop it if it never becomes one
             if now - e["t"] < 2 * CNT_WAIT:
                 keep.append(e)
@@ -1159,9 +1272,7 @@ def count_flush(now):
                "line": e["line"], "line_name": e["line_name"], "dir": e["dir"], "pid": e["p"].id, "name": name}
         try:
             CNT_DIR.mkdir(exist_ok=True)
-            best = getattr(e["p"], "photo_jpg", None)
-            if best and getattr(e["p"], "photo_score", 0) >= 1000:    # the person's face photo beats the crossing moment
-                e["jpg"] = best           # both pictures of that same moment: the person, and the whole camera view
+            e["jpg"] = photo              # both pictures of that same moment: the person, and the whole camera view
             if e.get("jpg"):          # pictures first: the app imports the record once its line is there
                 (CNT_DIR / (rec["id"] + ".jpg")).write_bytes(e["jpg"][0])
                 (CNT_DIR / (rec["id"] + "_f.jpg")).write_bytes(e["jpg"][1])
@@ -1935,6 +2046,7 @@ def analysis_loop(cam):
                         view = draw(frame, objects_now)
                     VIEW.analysed(view, seq)
                     last_view_t = now
+                ai_beat[0] = time.monotonic()
                 perf["skip"] += 1
                 perf["last"] = loop_start
                 n_fps += 1                             # the motion check looked at this frame: it counts as watched
@@ -2114,6 +2226,7 @@ def analysis_loop(cam):
                     event_log("leave", p, f"{int(now - p.first)}s")
             view = draw(frame, objects_now)
         VIEW.analysed(view, seq)
+        ai_beat[0] = time.monotonic()
         frame_no += 1
         perf["n"] += 1
         perf["busy"] += time.time() - loop_start
@@ -2442,7 +2555,7 @@ def api():
                 zones.setdefault(d["zone"], Counter())[d["label"]] += 1
         return jsonify(
             time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), in_cabin=len(act), peak_today=stats["peak"],
-            visitors_today=len(stats["unique"]), fps=round(fps_now, 1), camera_error=cam.error,
+            visitors_today=len(stats["unique"]), fps=round(fps_now, 1) if cam.snap[2] and now - cam.snap[2] < 10 else 0.0, camera_error=cam.error,
             frame_age_s=round(now - cam.snap[2], 1) if cam.snap[2] else None, accel=accel_status(),
             recent_in=[{"id": ev["id"], "t": ev["t"], "at": datetime.fromtimestamp(ev["t"]).strftime("%H:%M:%S"), "pid": ev["pid"],
                         "line_name": ev["line_name"], "photo": ev["jpg"] is not None,
@@ -2535,6 +2648,7 @@ if __name__ == "__main__":
     threading.Thread(target=sys_loop, daemon=True).start()
     cam = Camera()
     cam.start()
+    threading.Thread(target=camera_guard, args=(cam,), daemon=True, name="camera-guard").start()
     threading.Thread(target=analysis_loop, args=(cam,), daemon=True).start()
     threading.Thread(target=load_optional, daemon=True, name="load-optional").start()
     log.info("STARTUP tracking started %.0fs after launch (torch threads: %d)", time.time() - T0, TORCH_THREADS)
