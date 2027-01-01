@@ -292,10 +292,6 @@ def load_optional():
 
 
 # ------------------------------------------------------------------ camera
-class _Reopen(Exception):
-    pass
-
-
 def _reachable(url, timeout=4.0):
     """Does the camera / recorder answer on its port at all? A plain connection: no login, so it can never lock us out."""
     u = urllib.parse.urlsplit(url)
@@ -321,9 +317,16 @@ def guard_notes():
     try:
         d = json.loads(GUARD_FILE.read_text(encoding="utf-8"))
         stuck = [float(t) for t in d.get("stuck") or [] if 0 <= time.time() - float(t) < 86400]
-        return {"stuck": stuck, "lost": int(d.get("lost") or 0), "gpu": len(stuck) < 2}
+        return {"stuck": stuck, "lost": int(d.get("lost") or 0), "sub": int(d.get("sub") or 0), "gpu": len(stuck) < 2}
     except (OSError, ValueError, TypeError, AttributeError):
-        return {"stuck": [], "lost": 0, "gpu": True}
+        return {"stuck": [], "lost": 0, "sub": 0, "gpu": True}
+
+
+def save_notes(d):
+    try:
+        GUARD_FILE.write_text(json.dumps(d), encoding="utf-8")
+    except OSError as e:                                # held by another program for a moment: the next round tries again
+        log.warning("GUARD  could not save its notes: %s", e)
 
 
 def hard_exit(code):
@@ -355,7 +358,7 @@ def camera_guard(cam):
                     log.warning("GUARD  could not save waiting entries: %s", ex)
         hard_exit(3)
 
-    last, start, good = time.monotonic(), time.monotonic(), 0.0
+    last, start, good, on_main = time.monotonic(), time.monotonic(), 0.0, None
     while True:
         time.sleep(2)
         m = time.monotonic()
@@ -371,7 +374,15 @@ def camera_guard(cam):
             if good > 0 and m - good > 60:              # a minute of good pictures: forget the earlier tries
                 good = -1.0
                 if guard_notes()["lost"]:
-                    GUARD_FILE.write_text(json.dumps({**guard_notes(), "lost": 0}), encoding="utf-8")
+                    save_notes({**guard_notes(), "lost": 0})
+            if VIDEO["sub"]:
+                on_main, n = None, guard_notes()["sub"]
+                if n < 2 and not cnt_pending and not seen_pending and cam.sub_since and m - cam.sub_since > GUARD_LOST * (1 + 2 * n):
+                    restart("only the sub-stream for %.0f min" % ((m - cam.sub_since) / 60), {**guard_notes(), "sub": n + 1}, flush=False)
+            else:
+                on_main = on_main or m
+                if m - on_main > 300 and guard_notes()["sub"]:
+                    save_notes({**guard_notes(), "sub": 0})
         else:
             good = 0.0
             if "not reachable" in (cam.error or ""):    # network or recorder is off: a fresh start would not help
@@ -388,6 +399,87 @@ def camera_guard(cam):
             restart("the analysis stands still for %.0f s" % (m - ai_beat[0]), guard_notes(), flush=False)
 
 
+SUB_AFTER = float(CAM.get("sub_after_s", 40))  # the main stream is gone this long: show the sub-stream until it is back
+READ_FROZEN = 12.0                             # a picture normally fails after 5 s: longer means frozen in the decoder
+VIDEO = {"sub": False, "scale": 1.0}           # what the present pictures are; scale: their real size / the size used
+
+
+def sub_stream(url):
+    """The address of the small stream of the same camera (Dahua, Hikvision and alike), None when there is none."""
+    if CAM.get("sub_url"):
+        return str(CAM["sub_url"])
+    for find, put in ((r"(?i)([?&]subtype=)0\b", r"\g<1>1"), (r"(?i)(/Streaming/Channels/\d+)01\b", r"\g<1>02")):
+        s = re.sub(find, put, url)
+        if s != url:
+            return s
+    return None
+
+
+class Reader(threading.Thread):
+    """One connection to the camera, main or sub-stream, in a thread of its own: a second one can be tried while the first
+    still shows pictures, and one that freezes in the decoder is left behind instead of stopping the camera."""
+
+    def __init__(self, cam, url, kind, hw):
+        super().__init__(daemon=True, name=f"camera-{kind}")
+        self.cam, self.url, self.kind, self.hw = cam, url, kind, hw       # hw: ask for the graphics card
+        self.stop, self.done, self.error, self.on_gpu = False, False, None, False
+        self.n, self.first, self.last, self.since = 0, 0.0, 0.0, 0.0      # pictures; monotonic: first, last, steady since
+        self.step, self.beat = "connecting", time.monotonic() + 12
+
+    def at(self, step, allow=0.0):
+        self.step, self.beat = step, time.monotonic() + allow
+
+    def frozen(self, m):
+        return not self.done and m - self.beat > READ_FROZEN
+
+    def steady(self, m):
+        """Pictures came without a break for 5 s: good enough to change over to this connection."""
+        return self.n >= 20 and self.last - self.since >= 5 and m - self.last < 1
+
+    def run(self):
+        try:
+            self._read()
+        except Exception as e:  # noqa: BLE001
+            self.error = str(e)
+        self.done = True
+
+    def _read(self):
+        if not _reachable(self.url):
+            raise RuntimeError("camera / recorder not reachable on the network")
+        # OpenCV's own limits are 30 s each: a dropped connection stood still for half a minute before we even noticed
+        silent = float(CAM.get("read_timeout_s", 5))
+        limits = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, int(1000 * float(CAM.get("open_timeout_s", 8))),
+                  cv2.CAP_PROP_READ_TIMEOUT_MSEC, int(1000 * silent)]
+        cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG,
+                               ([cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY] if self.hw else []) + limits)
+        try:
+            if not cap.isOpened():
+                raise RuntimeError("cannot open RTSP stream (check IP / password / camera online)")
+            self.at("reading the video")
+            self.on_gpu = self.hw and int(cap.get(cv2.CAP_PROP_HW_ACCELERATION)) > 1
+            while not self.stop:
+                shown, f, t = self.cam.reader is self or self.cam.reader is None, None, time.monotonic()
+                ok = cap.grab()
+                # the video went silent: after the time limit the decoder still hands out the pictures it had kept back, one
+                # per 5 s. Those are old; taken as new they hid the fault for 15 s
+                if ok and self.n and time.monotonic() - t > 0.9 * silent:
+                    ok = False
+                if ok and shown:                        # a connection on trial only has to keep coming: no copying
+                    ok, f = cap.retrieve()
+                if not ok or (shown and f is None):
+                    raise RuntimeError("RTSP stream ended" if self.n else "RTSP stream opened but sent no picture")
+                m = time.monotonic()
+                if not self.n or m - self.last > 1.5:   # a break: the 5 steady seconds start again
+                    self.since = m
+                self.first, self.last, self.n = self.first or m, m, self.n + 1
+                if f is not None:
+                    self.cam.push(self, f)
+                self.at("reading the video")
+        finally:
+            self.at("closing the video")
+            cap.release()
+
+
 class Camera(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
@@ -395,10 +487,17 @@ class Camera(threading.Thread):
         self.snap = (None, 0, 0.0)            # (frame, seq, time it arrived), always changed together
         self.hw = False                       # video decoded on the graphics card
         self.fails, self.good_since = 0, None # failed connections in a row; when the present stream began
-        self._hw_worked, self._hw_retry = False, 0.0
+        self._hw_worked = False
         self.step, self.beat = "starting", time.monotonic() + 60  # what it is doing, and since when (camera_guard)
         self.hw_try = False                            # this connection asks for the graphics card
         self.hw_ok = guard_notes().get("gpu", True)    # False: the graphics card's video decoder froze twice in a day
+        self.reader = None                             # the connection whose pictures are used now
+        self.sub_since = None                          # on the sub-stream since (monotonic)
+        self.left = []                                 # stopped or frozen connections that have not ended yet
+        self.all = []                                  # every connection that may still run
+        self.rot = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(
+            int(CAM.get("rotate", 0)))
+        self._push = threading.Lock()
 
     def at(self, step, allow=0.0):
         """Sign of life for camera_guard: this step may take `allow` seconds longer than usual."""
@@ -413,25 +512,60 @@ class Camera(threading.Thread):
         self.fails += 1
         return min(30.0, 3.0 * 2 ** min(self.fails - 1, 4))
 
+    def _new(self, frame):
+        self.frame, self.seq, self.error = frame, self.seq + 1, None
+        self.snap = (frame, self.seq, time.time())
+
+    def push(self, reader, f):
+        """A picture from a connection: used when it is the one in use, or the first to bring any."""
+        size = f.shape[0]
+        if f.shape[1] != CAM["width"] or f.shape[0] != CAM["height"]:
+            f = cv2.resize(f, (CAM["width"], CAM["height"]))
+        if self.rot is not None:
+            f = cv2.rotate(f, self.rot)
+        with self._push:
+            if reader.stop or (self.reader is not None and self.reader is not reader):
+                return
+            if self.reader is None:
+                self._use(reader)
+            VIDEO["scale"] = min(1.0, size / CAM["height"])
+            self._new(f)
+
+    def _use(self, reader):
+        """From now on the pictures of this connection count (called with _push held)."""
+        self.reader, self.hw = reader, reader.on_gpu
+        VIDEO["sub"] = reader.kind == "sub"
+        if VIDEO["sub"]:
+            # an outage or a sleep in between does not count as time on the sub-stream
+            if self.sub_since is None or time.time() - self.snap[2] > 60:
+                self.sub_since = time.monotonic()
+        else:
+            self.sub_since = None
+
     def run(self):
-        rot = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}.get(
-            int(CAM.get("rotate", 0)))
+        if CAM["source"] == "rtsp" and not Path(str(CAM.get("rtsp_url") or "")).is_file():      # a file = a recording
+            while True:
+                try:
+                    self._rtsp()
+                except Exception as e:  # noqa: BLE001
+                    for r in self.all:
+                        r.stop = True
+                    self.reader, self.error = None, f"camera: {e}"
+                    log.error("%s (next try in 30 s)", self.error)
+                    self.at("waiting for the next try", 30)
+                    time.sleep(30)
         while True:
             try:
                 src = CAM["source"]
-                gen = (self._picam() if src == "picamera2" else self._rtsp() if src == "rtsp"
+                gen = (self._picam() if src == "picamera2" else self._replay(CAM["rtsp_url"]) if src == "rtsp"
                        else self._webcam() if src == "webcam" else self._stream())
                 for frame in gen:
-                    if rot is not None:
-                        frame = cv2.rotate(frame, rot)
-                    self.frame, self.seq, self.error = frame, self.seq + 1, None
-                    t = time.time()
-                    self.snap = (frame, self.seq, t)
+                    if self.rot is not None:
+                        frame = cv2.rotate(frame, self.rot)
+                    self._new(frame)
                     self.at("reading the video")
                     if self.good_since is None:
-                        self.good_since = t
-            except _Reopen:                                 # planned reconnect: no error, no pause
-                self.good_since = None
+                        self.good_since = time.time()
             except Exception as e:
                 self.error = f"camera: {e}"
                 wait = self._pause()
@@ -452,60 +586,174 @@ class Camera(threading.Thread):
         finally:
             cam.stop(); cam.close()
 
+    def _open(self, url, kind, hw):
+        r = Reader(self, url, kind, hw)
+        self.all = [a for a in self.all if not a.done] + [r]
+        r.start()
+        return r
+
+    def _retry(self, error, fails, proven):
+        """Seconds until the next try of the main stream. Unknown password: slowly, so the recorder does not lock us out.
+        A stream that worked before: quickly at first, unless it cannot be opened: that may be a refused login. Nobody answers on the network: that check is no login, so often."""
+        if "not reachable" in error:
+            return 3.0
+        steps = (1, 2, 3, 5, 8, 10, 10, 15, 15, 20, 30) if proven and "cannot open" not in error else (3, 6, 12, 24, 30)
+        return float(steps[min(fails, len(steps)) - 1])
+
     def _rtsp(self):
-        """IP camera (e.g. Dahua) over RTSP. The password is kept in camera.secret (chmod 600), never in
-        cabin.yaml: rtsp_url contains {password}, which is filled in here."""
+        """IP camera / recorder over RTSP. This thread only looks after the connections (Reader): it starts a new one when
+        the video stops, goes to the sub-stream when the main stream stays away for SUB_AFTER seconds, and keeps trying the
+        main stream meanwhile. Back on it only after 5 s of steady video, without a gap in the picture.
+        The password is kept in camera.secret (chmod 600), never in cabin.yaml: rtsp_url contains {password}."""
         url = CAM["rtsp_url"]
-        if "://" not in url and Path(url).is_file():        # a recording (tests): play it at its real speed
-            yield from self._replay(url)
-            return
         if "{password}" in url:
             sec = BASE / "camera.secret"
             if not sec.exists():
                 raise RuntimeError("camera.secret missing (put the camera password in it)")
-            url = url.replace("{password}", urllib.parse.quote(sec.read_text().strip(), safe=""))
+            fill = lambda u: u.replace("{password}", urllib.parse.quote(sec.read_text().strip(), safe=""))  # noqa: E731
+        else:
+            fill = str
         os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-        if not _reachable(url):
-            raise RuntimeError("camera / recorder not reachable on the network")
-        # OpenCV's own limits are 30 s each: a dropped connection stood still for half a minute before we even noticed
-        limits = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, int(1000 * float(CAM.get("open_timeout_s", 8))),
-                  cv2.CAP_PROP_READ_TIMEOUT_MSEC, int(1000 * float(CAM.get("read_timeout_s", 5)))]
-        # Decode the video on the graphics card (D3D11): main stream 18 instead of 7 pictures/s, gaps 2 s instead of 10.
-        # ONE connection (one login) per try: after a failure the next try may use the processor instead - every second
-        # try when the graphics card never worked here, every third when it did (then the camera is the likely cause).
-        hw = os.name == "nt" and str(MOD.get("accel", "auto")).lower() not in ("cpu", "off", "false", "0") \
-            and self.hw_ok and self.fails % (3 if self._hw_worked else 2) != (2 if self._hw_worked else 1)
-        self.hw_try = hw
-        self.at("connecting", 45)
-        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG,
-                               ([cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY] if hw else []) + limits)
-        try:
-            if not cap.isOpened():
-                if hw and self._hw_retry:                   # the planned return to the graphics card did not work: stop trying
-                    self._hw_worked, self._hw_retry = False, 0.0
-                raise RuntimeError("cannot open RTSP stream (check IP / password / camera online)")
-            on_gpu, first = hw and int(cap.get(cv2.CAP_PROP_HW_ACCELERATION)) > 1, True
-            back = time.time() + 300 if self._hw_worked and not hw else 0.0
-            while True:
-                ok, f = cap.read()
-                if not ok or f is None:
-                    raise RuntimeError("RTSP stream ended" if not first else "RTSP stream opened but sent no picture")
-                if first:
-                    first = False
-                    if on_gpu:
-                        self._hw_worked, self._hw_retry = True, 0.0
-                    if self.hw != on_gpu or not getattr(self, "_hw_said", False):
-                        log.info("[ok]  camera video decoded on the %s", "graphics card" if on_gpu else "processor")
-                    self.hw, self._hw_said = on_gpu, True
-                if f.shape[1] != CAM["width"] or f.shape[0] != CAM["height"]:
-                    f = cv2.resize(f, (CAM["width"], CAM["height"]))
-                yield f
-                if back and time.time() > back:             # on the processor after a camera fault: go back to the card
-                    self.fails, self._hw_retry = 0, time.time()
-                    raise _Reopen()
-        finally:
-            self.at("closing the video")
-            cap.release()
+        small = sub_stream(url)
+        gpu = os.name == "nt" and str(MOD.get("accel", "auto")).lower() not in ("cpu", "off", "false", "0")
+        main = sub = None                               # connections being tried; the one in use is self.reader
+        m = time.monotonic()
+        seen, next_main, next_sub, tick = m, m, 0.0, m  # seen: when the last picture came
+        main_seen, broke = m, guard_notes()["sub"] > 0  # broke: the main stream broke off again soon after its return
+        proven, back, returned = False, 10.0, 0.0       # back: wait between main tries on the sub-stream
+        card, said, said_at, sub_fails = 0.0, "", 0.0, 0
+        from_sub, hw_said = False, None                 # the sub-stream was the last one shown; decoder in the log
+        while True:
+            time.sleep(0.1)
+            m = time.monotonic()
+            if m - tick > 10:                           # the PC slept: nobody is late
+                seen, main_seen, next_main = m, m, min(next_main, m + 1)
+                for r in [main, sub, self.reader] + self.left:
+                    if r is not None:
+                        r.beat = max(r.beat, m)
+            tick = m
+            use = self.reader
+            if use is not None and use.n:
+                if m - seen > 5 and use.last > seen:
+                    log.info("CAMERA back after %.0f s without a picture (%s stream)", use.last - seen, use.kind)
+                seen, proven = max(seen, use.last), True
+                if use.kind == "main" and use.last - use.first >= 5:      # a main stream that breaks every few seconds is "gone"
+                    main_seen = max(main_seen, use.last)
+                    broke = broke and m - use.first < 300
+            for r in [r for r in self.left if r.done]:
+                self.left.remove(r)
+            # ---- connections that ended or froze
+            for r in {id(r): r for r in (use, main, sub) if r is not None}.values():
+                if not (r.done or r.frozen(m)):
+                    continue
+                if r.done:
+                    error = r.error or "RTSP stream ended"
+                else:
+                    error = "frozen for %.0f s while %s" % (m - r.beat, r.step)
+                    self.left.append(r)
+                    if r.hw:
+                        n = guard_notes()
+                        n["stuck"].append(time.time())
+                        self.hw_ok = len(n["stuck"]) < 2
+                        try:
+                            GUARD_FILE.write_text(json.dumps(n), encoding="utf-8")
+                        except OSError:
+                            pass
+                r.stop = True
+                with self._push:
+                    lost = self.reader is r
+                    if lost:
+                        self.reader = None
+                if r is main:
+                    main = None
+                if r is sub:
+                    sub = None
+                if r.kind == "main":
+                    if lost:                            # broke off again soon after its return: wait longer next time
+                        broke = bool(returned) and m - returned < 300
+                        back = min(120.0, back * 2) if broke else 10.0
+                        card = 0.0                      # a card trial running now is simply the next main stream
+                    if card and not lost:               # the planned return to the graphics card did not work: stop trying
+                        self._hw_worked, card = False, 0.0
+                    self.fails = 1 if lost and r.last - r.first >= 10 else self.fails + 1
+                    wait = self._retry(error, self.fails, proven)
+                    if self.reader is not None:         # there is a picture (sub-stream): no hurry
+                        wait, back = back, min(120.0, back * 2)
+                    next_main = m + wait
+                else:
+                    sub_fails += 1
+                    next_sub = m + (1.0 if lost else min(30.0, 5.0 * sub_fails) if proven and "cannot open" not in error else 60.0)
+                    if lost:                            # no picture at all now: the main stream at once
+                        next_main = min(next_main, m + 1)
+                if self.reader is None:
+                    self.error = f"camera: {error}" if r.kind == "main" or not self.error else self.error
+                key = f"{r.kind}: {error.split(' for ')[0]}"
+                if key != said or m - said_at > 300:    # the same again and again: one line in 5 minutes
+                    said, said_at = key, m
+                    log.error("camera: %s stream: %s (next try in %.0f s)", r.kind, error,
+                              max(0.0, (next_main if r.kind == "main" else next_sub) - m))
+            use = self.reader
+            # ---- the main stream is good again: change over, the old connection ends after that
+            if main is not None and use is not None and main is not use and main.steady(m):
+                with self._push:
+                    was, self.reader = self.reader, None
+                    if was is not None:
+                        was.stop = True
+                        self.left.append(was)
+                    self._use(main)
+                if card:
+                    card = 0.0
+                    log.info("[ok]  camera video decoded on the graphics card again")
+                elif was is not None and was.kind == "sub":
+                    returned, sub, from_sub = m, None, False
+                    log.info("CAMERA main stream is back, sub-stream closed")
+                self.fails, main, use = 0, None, main
+            elif main is not None and main is use:      # it brought the first picture
+                main, card = None, 0.0
+                if from_sub:                            # the sub-stream had broken off too
+                    returned, from_sub = m, False
+                    log.info("CAMERA main stream is back")
+            if use is not None and use.kind == "main":
+                if sub is not None:                     # the main stream was faster after all
+                    sub.stop = True
+                    self.left.append(sub)
+                    sub = None
+                if use.on_gpu:
+                    self._hw_worked = True
+                if hw_said != use.on_gpu:
+                    hw_said = use.on_gpu
+                    log.info("[ok]  camera video decoded on the %s", "graphics card" if use.on_gpu else "processor")
+            if use is not None and use.kind == "sub" and sub is use:
+                sub, sub_fails, from_sub = None, 0, True
+                next_main = max(next_main, m + 5)
+                log.warning("CAMERA main stream gone for %.0f s: sub-stream until it is back", m - main_seen)
+            # ---- new connections
+            gone = m - main_seen
+            soon = min(SUB_AFTER, 10.0) if broke else SUB_AFTER
+            want_sub = use is None and small is not None and gone >= soon - 8 and "not reachable" not in (self.error or "")
+            if want_sub and gone >= soon and sub is None and m >= next_sub:
+                sub = self._open(fill(small), "sub", False)
+                if not proven or "cannot open" in (self.error or ""):                          # the password may be wrong: this login instead of one for main
+                    next_main = max(next_main, m + 30)
+            # OpenCV opens one connection at a time: no main try in the seconds before the sub-stream's turn
+            busy = sub is not None and not sub.n
+            if main is None and m >= next_main and not busy and not (want_sub and next_sub <= m + 8 and gone < soon + 2):
+                if use is None or use.kind == "sub":
+                    # On the graphics card (D3D11): less processor time. After a failure the next try may use the processor
+                    # instead: every second try when the card never worked here, every third when it did.
+                    k = 3 if self._hw_worked else 2
+                    self.hw_try = hw = gpu and self.hw_ok and self.fails % k != k - 1
+                    main = self._open(fill(url), "main", hw)
+                elif gpu and self.hw_ok and self._hw_worked and not use.on_gpu and use.last - use.first > 300 and not use.hw:
+                    card = m                            # on the processor after a fault: try the card again beside it
+                    main = self._open(fill(url), "main", True)
+            # ---- for camera_guard: all is well, unless connections freeze one after the other. One frozen while connecting is
+            # enough: OpenCV lets no other connection open until that one is through
+            frozen = [r for r in self.left if r.frozen(m)]
+            if sum(2 if r.step == "connecting" else 1 for r in frozen) < (2 if use is None else 6):
+                self.at("connecting" if use is None else "reading the video")
+            else:
+                self.step, self.hw_try, self.beat = frozen[0].step, False, min(self.beat, m - GUARD_STUCK - 1)
 
     def _replay(self, path):
         cap = cv2.VideoCapture(path)
@@ -1947,6 +2195,8 @@ def seen_window(base):
 
 def draw(frame, objs):
     h, w = frame.shape[:2]
+    if VIDEO["sub"]:
+        put_label(frame, "Sub-stream: main stream is coming back", 8, h - 10, (0, 190, 255), scale=0.45 * max(1.0, w / 1280))
     for name, poly in (OBJ.get("zones") or {}).items():               # zones
         pts = np.array([[x * w, y * h] for x, y in poly], np.int32)
         cv2.polylines(frame, [pts], True, (0, 255, 255), 1)
@@ -2210,7 +2460,7 @@ def face_found(pid, img, f, frame, t, good, info, vec, box=None):
     q = people.get(pid)
     if q is None or vec is None:
         return
-    keep = pics_ok(q, t)
+    keep = pics_ok(q, t) and not (box is not None and info.get("sub"))      # the sub-stream is too coarse for training photos
     r = ALERTS.face_sample(q, img, f, frame, t, vec=vec, good=good, info=info, scene=img, keep=keep,
                            save=not CNT_LINES or getattr(q, "counted_at", 0.0) >= max(1.0, getattr(q, "pic_from", None) or 0.0) or getattr(q, "seen_done", False) or q.id in seen_pending)
     if r == "other":
@@ -2232,13 +2482,14 @@ VFACE = {"busy": False, "done": [], "rest": 0.0}   # the same for faces from the
 FACE_EVERY = float(FACECFG.get("every_s", 0.25))   # a face check per person this often while they walk past
 
 
-def _video_face_work(jobs, frame, now):
+def _video_face_work(jobs, frame, now, scale=1.0, sub=False):
     t0 = time.perf_counter()
     try:
         for pid, box, head, others in jobs:
             f = FACES.head_face(frame, head, others)
             if f is not None:
-                good, info = FACES.quality(frame, f)
+                good, info = FACES.quality(frame, f, scale)
+                info["sub"] = sub                       # when the picture was taken, not when the answer comes
                 if FACES.weight(good, info) > 0:
                     VFACE["done"].append((pid, frame, f, frame, now, good, info, FACES.embed(frame, f), box))
     except Exception as e:  # noqa: BLE001
@@ -2283,7 +2534,7 @@ def video_face(frame, seen, now):
         st["t"], st["tries"] = now, st.get("tries", 0) + 1
         jobs.append((pid, [float(v) for v in q.box], heads[pid], _others(heads, pid)))
     VFACE["busy"] = True
-    threading.Thread(target=_video_face_work, args=(jobs, frame, now), daemon=True, name="video-face").start()
+    threading.Thread(target=_video_face_work, args=(jobs, frame, now, VIDEO["scale"], VIDEO["sub"]), daemon=True, name="video-face").start()
 
 
 def hires_faces(frame, seen, now):
@@ -2963,6 +3214,7 @@ def api():
         return jsonify(
             time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"), in_cabin=len(act), peak_today=stats["peak"],
             visitors_today=len(stats["unique"]), fps=round(fps_now, 1) if cam.snap[2] and now - cam.snap[2] < 10 else 0.0, camera_error=cam.error,
+            stream="sub" if VIDEO["sub"] else "main",
             frame_age_s=round(now - cam.snap[2], 1) if cam.snap[2] else None, accel=accel_status(),
             recent_in=[{"id": ev["id"], "t": ev["t"], "at": datetime.fromtimestamp(ev["t"]).strftime("%H:%M:%S"), "pid": ev["pid"],
                         "line_name": ev["line_name"], "photo": ev["jpg"] is not None,

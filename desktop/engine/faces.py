@@ -249,16 +249,17 @@ class FaceModel:
         n = float(np.linalg.norm(e))
         return (e / n).astype(np.float32) if n > 0 else None
 
-    def quality(self, img, face):
-        """(good, info): good = big, sharp and frontal enough to say who it is; info for logs and face photos."""
+    def quality(self, img, face, scale=1.0):
+        """(good, info): good = big, sharp and frontal enough to say who it is; info for logs and face photos.
+        scale: below 1 when the picture was enlarged (sub-stream): the face counts with its real size."""
         re, le, no = face.lm[0], face.lm[1], face.lm[2]
         eye = float(np.linalg.norm(le - re)) + 1e-6
         yaw = abs(float(no[0] - (re[0] + le[0]) / 2)) / eye                 # 0 = looking at the camera
         x, y, w, h = [int(v) for v in face.box]
         patch = img[max(0, y):max(0, y) + max(1, h), max(0, x):max(0, x) + max(1, w)]
         blur = float(cv2.Laplacian(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()) if patch.size else 0.0
-        good = face.size >= self.good_px and yaw <= self.good_yaw and blur >= self.good_blur and face.score >= 0.8
-        return good, {"px": round(face.size), "yaw": round(yaw, 2), "blur": round(blur), "det": round(face.score, 2)}
+        good = face.size * scale >= self.good_px and yaw <= self.good_yaw and blur >= self.good_blur and face.score >= 0.8
+        return good, {"px": round(face.size * scale), "yaw": round(yaw, 2), "blur": round(blur), "det": round(face.score, 2)}
 
     def usable(self, vec):
         return vec is not None and len(vec) == self.dim
