@@ -1,6 +1,6 @@
 # NetraIQ WorkPass 2: plan
 
-Status: approved on 1 Jan 2027. Video part of step 1 is done; the core service is next.
+Status: approved on 1 Jan 2027. Done: video part, database, staff, entries, reports and data import. Next: the link between vision and core, then the AI service (step 2).
 
 Goal: the same functions as today (dept43), with new code underneath that is lighter, steadier and easier to change.
 
