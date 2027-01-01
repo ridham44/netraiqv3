@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createReadStream, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { makeBackup } from "./backup.ts";
 import { Cameras } from "./cameras.ts";
 import type { Context } from "./context.ts";
 import { Departments } from "./departments.ts";
@@ -10,7 +11,8 @@ import { Passes } from "./passes.ts";
 import { Reports } from "./reports.ts";
 import { SettingsStore } from "./settings.ts";
 import { jpeg, Staff } from "./staff.ts";
-import { dayOf, fail, isDay, UserError, type Body } from "./util.ts";
+import { dayOf, fail, isDay, text, UserError, type Body } from "./util.ts";
+import type { Vision } from "./vision.ts";
 
 /** All parts together; the HTTP server below is only one way to use them. */
 export function services(c: Context) {
@@ -20,7 +22,7 @@ export function services(c: Context) {
 export type Services = ReturnType<typeof services>;
 type Call = { id: string; q: Record<string, string>; b: Body };
 
-function routes(c: Context, s: Services): Record<string, (x: Call) => unknown> {
+function routes(c: Context, s: Services, v: Vision | null): Record<string, (x: Call) => unknown> {
   const ids = (b: Body) => (Array.isArray(b.ids) ? b.ids.map(String) : fail("Nothing selected"));
   return {
     "GET /api/lock": () => ({ locked: s.settings.locked, has_pin: s.settings.hasPin }),
@@ -37,6 +39,12 @@ function routes(c: Context, s: Services): Record<string, (x: Call) => unknown> {
     "POST /api/recorders": ({ b }) => ({ id: s.cameras.addRecorder(b) }),
     "PATCH /api/recorders/:id": ({ id, b }) => s.cameras.changeRecorder(id, b),
     "DELETE /api/recorders/:id": ({ id }) => s.cameras.removeRecorder(id),
+
+    "POST /api/recorders/find": async ({ b }) => ({ channels: await s.cameras.find(b) }),
+
+    "GET /api/health": () => v?.health() ?? { running: false, cameras: [] },
+    "GET /api/health/:id": ({ id }) => v?.events(id) ?? [],
+    "POST /api/backup": async ({ b }) => ({ folder: await makeBackup(c, text(b.folder, 500) || fail("Choose a folder.")) }),
 
     "GET /api/departments": () => s.departments.list(),
     "POST /api/departments": ({ b }) => ({ id: s.departments.add(b.name) }),
@@ -90,12 +98,12 @@ async function body(req: IncomingMessage): Promise<Body> {
 }
 
 /** HTTP for the screens. Only this PC by default, and only with the token made at every start. */
-export function serve(c: Context, s: Services, token: string, { port = 0, host = "127.0.0.1", log = console.error } = {}) {
-  const table = Object.entries(routes(c, s)).map(([spec, run]) => {
+export function serve(c: Context, s: Services, token: string, { port = 0, host = "127.0.0.1", log = console.error, vision = null as Vision | null } = {}) {
+  const table = Object.entries(routes(c, s, vision)).map(([spec, run]) => {
     const [method, p] = spec.split(" ");
     return { spec, method, re: new RegExp(`^${p.replace(":id", "([^/]+)")}$`), run };
   });
-  const want = Buffer.from(token), streams = new Set<ServerResponse>();
+  const want = Buffer.from(token), streams = new Set<ServerResponse>(), events = new Set<ServerResponse>();
   const allowed = (req: IncomingMessage, u: URL) => {
     const got = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? (req.method === "GET" ? u.searchParams.get("k") : null) ?? "");    // pictures and events cannot send a header
     return got.length === want.length && timingSafeEqual(got, want);
@@ -104,7 +112,7 @@ export function serve(c: Context, s: Services, token: string, { port = 0, host =
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     res.end(JSON.stringify(data ?? { ok: true }));
   };
-  const stop = c.listen((e) => { if (!s.settings.locked) for (const r of streams) r.write(`data: ${JSON.stringify(e)}\n\n`); });
+  const stop = c.listen((e) => { if (!s.settings.locked) for (const r of events) r.write(`data: ${JSON.stringify(e)}\n\n`); });
 
   const server = createServer(async (req, res) => {
     try {
@@ -115,8 +123,8 @@ export function serve(c: Context, s: Services, token: string, { port = 0, host =
       if (req.method === "GET" && path === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
         res.write(": hello\n\n");
-        streams.add(res);
-        res.on("close", () => streams.delete(res));
+        streams.add(res); events.add(res);
+        res.on("close", () => { streams.delete(res); events.delete(res); });
         return;
       }
       if (req.method === "GET" && path.startsWith("/photos/")) {
@@ -124,6 +132,23 @@ export function serve(c: Context, s: Services, token: string, { port = 0, host =
         if (!f || !st?.isFile()) return send(res, 404, { error: "not found" });
         res.writeHead(200, { "content-type": "image/jpeg", "content-length": st.size, "cache-control": "private, max-age=86400" });
         return void createReadStream(f).on("error", () => res.destroy()).pipe(res);
+      }
+      const pic = req.method === "GET" ? /^\/(live|still)\/([\w-]+)$/.exec(path) : null;
+      if (pic) {
+        if (!vision || !s.cameras.list().some((x) => x.id === pic[2] && x.enabled)) return send(res, 404, { error: "not found" });
+        if (pic[1] === "still") {
+          const b = await vision.still(pic[2]);
+          res.writeHead(200, { "content-type": "image/jpeg", "content-length": b.length, "cache-control": "no-store" });
+          return void res.end(b);
+        }
+        res.writeHead(200, { "content-type": "multipart/x-mixed-replace; boundary=p", "cache-control": "no-store" });
+        streams.add(res);
+        const end = vision.watch(pic[2], (b) => {
+          if (s.settings.locked) return void res.end();
+          if (!res.writableNeedDrain) res.write(Buffer.concat([Buffer.from(`--p\r\ncontent-type: image/jpeg\r\ncontent-length: ${b.length}\r\n\r\n`), b, Buffer.from("\r\n")]));       // a slow screen skips pictures
+        });
+        res.on("close", () => { end(); streams.delete(res); });
+        return;
       }
       if (!hit) return send(res, 404, { error: "not found" });
       const b = req.method === "GET" ? {} : await body(req);

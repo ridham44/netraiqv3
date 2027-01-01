@@ -1,6 +1,7 @@
 # NetraIQ WorkPass 2: plan
 
-Status: approved on 1 Jan 2027. Done: video part, database, staff, entries, reports and data import. Next: the link between vision and core, then the AI service (step 2).
+Status: approved on 1 Jan 2027. Done: video part, AI service, database, staff, entries, reports, data import, recorder search,
+backup, camera health, and the link between vision and core. Next: PDF and CSV, then the screens (step 4).
 
 Goal: the same functions as today (dept43), with new code underneath that is lighter, steadier and easier to change.
 
@@ -88,3 +89,24 @@ When the PC is busy, counting has first priority, then names, then live pictures
 Each step is committed and pushed to `workpass-next`. An exe is built only when asked for.
 
 Targets, to be measured: under half of today's memory with two cameras, and no app restart after a camera drop.
+
+## Step 2: results so far
+
+Six made-up group videos with 72 people who come in (1 Jan 2027, simulated clock; face checks at three speeds):
+
+| | dept44 | WorkPass 2 |
+| --- | --- | --- |
+| Counted, of 72 | 59 | 63 to 64 |
+| Counted too many | 0 | 0 |
+| Right name | 31 | 29 to 30 |
+| Wrong name | 0 | 0 |
+| Entry photo shows somebody else | 3 | 4 to 5 |
+
+Real time, all parts together, both cameras full of people all the time: about 9 pictures a second per camera, 1.25 processor
+cores. The models take about 440 MB, once for all cameras.
+
+Still open in step 2:
+
+- One or two right names fewer than dept44: borderline faces. Change the limits only together with a test against strangers.
+- Not tested with a real camera yet, nor the memory target (the test played its videos inside the service).
+- On the sub-stream, entry photos are as coarse as that stream; the first WorkPass could ask the recorder for a sharp one.

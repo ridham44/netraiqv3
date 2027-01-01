@@ -1,5 +1,6 @@
 import type { SQLInputValue } from "node:sqlite";
 import type { Context } from "./context.ts";
+import { findChannels, Refused } from "./recorder.ts";
 import { fail, newId, text, timeOf, whole, type Body } from "./util.ts";
 
 export type Point = [number, number];
@@ -28,7 +29,7 @@ const opt = (v: unknown, n: number) => text(v, n) || null;
 function address(v: unknown, schemes: string[], what: string) {
   const s = text(v, 500);
   if (!s) return null;
-  const u = URL.parse(s.replaceAll("{password}", "x"));
+  const u = URL.parse(s.replaceAll("{scheme}", schemes[0]).replace(/\{(rtsp_)?port\}/g, "80").replace(/\{\w+\}/g, "x"));
   if (!u || !schemes.includes(u.protocol.slice(0, -1))) fail(`${what}: enter a full address starting with ${schemes.map((x) => `${x}://`).join(" or ")}`);
   if (u!.password && !s.includes("{password}")) fail(`${what}: write {password} in the address and type the password in its own field, so it is saved safely.`);
   return s;
@@ -75,12 +76,25 @@ export class Cameras {
     this.#c.db.tx(() => { if (!this.#c.db.update("recorders", id, f)) fail("not found", 404); this.#channels(id); });
     this.#c.changed("cameras");
   }
+  /** Looks for the channels of a recorder that is being typed in, or of a saved one (id) when no new password is given. */
+  async find(b: Body) {
+    const f = this.#recorderFields({ name: "x", ...b }, true), saved = b.id ? this.#c.db.one("select secret from recorders where id = ?", String(b.id)) : undefined;
+    const password = b.password ? String(b.password).slice(0, 200) : this.#c.vault.open(saved?.secret ?? null) ?? "";
+    const web = `${f.https ? "https" : "http"}://${f.host}:${f.http_port}`, max = b.max ? whole(b.max, 1, 64, "Channels to try") : 16;
+    try {
+      const found = await findChannels({ brand: f.brand as string, web, picture: (ch) => channelUrls(f, ch).picture, username: f.username as string, password, max });
+      return found.length ? found.map((x) => ({ ...x, name: x.name || `Camera ${x.channel}` })) : fail("No channels found. Check the address, the ports, the user name and the password.");
+    } catch (e) {
+      if (e instanceof Refused) fail(`${e.message} Check it before trying again: after a few wrong tries the recorder blocks this PC for a while.`);
+      throw e;
+    }
+  }
   removeRecorder(id: string) { if (!this.#c.db.run("delete from recorders where id = ?", id)) fail("not found", 404); this.#c.changed("cameras"); }
 
   // ---- cameras
   list() {
     return this.#c.db.all("select * from cameras order by sort, created_at, id").map(({ secret, lines, ...c }) => ({
-      ...c, id: c.id as string, name: c.name as string, enabled: !!c.enabled, ai: !!c.ai, door: c.door as "in" | "out" | null, dept_id: c.dept_id as string | null,
+      ...c, id: c.id as string, name: c.name as string, enabled: !!c.enabled, ai: !!c.ai, door: c.door as "in" | "out" | null, dept_id: c.dept_id as string | null, recorder_id: c.recorder_id as string | null,
       has_password: !!this.#c.vault.open(secret), lines: JSON.parse(lines) as Line[],
     }));
   }

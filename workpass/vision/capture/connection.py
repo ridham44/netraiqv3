@@ -51,7 +51,11 @@ def read(cfg, buf):
     options = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 8000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, int(1000 * silent)]
     if cfg.get("gpu"):
         options = [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY] + options
-    cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, options)
+    if url.isdigit():                                             # a webcam
+        cap = cv2.VideoCapture(int(url), cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY,
+                               [cv2.CAP_PROP_FRAME_WIDTH, cfg["width"], cv2.CAP_PROP_FRAME_HEIGHT, cfg["height"]])
+    else:
+        cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, options)
     if not cap.isOpened():
         return CANNOT_OPEN
     head[B.BEAT] = time.monotonic()

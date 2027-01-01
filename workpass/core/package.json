@@ -5,7 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22.18" },
   "scripts": {
-    "test": "node --no-warnings --test tests/*.test.ts",
+    "test": "node --no-warnings --test --test-force-exit --test-timeout=30000 tests/*.test.ts",
     "check": "tsc --noEmit -p ."
   }
 }
