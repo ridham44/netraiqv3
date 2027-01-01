@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fake_recorder import Recorder  # noqa: E402
-from video.process import Connection  # noqa: E402
+from capture.process import Connection  # noqa: E402
 
 
 def handles():

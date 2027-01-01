@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from video.policy import Policy, sub_address  # noqa: E402
+from capture.policy import Policy, sub_address  # noqa: E402
 
 
 class Fake:

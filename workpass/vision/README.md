@@ -1,14 +1,14 @@
 # WorkPass 2: vision
 
-`video/` is done and tested: it keeps every camera on the best stream. The AI parts come next (see `../PLAN.md`, step 2).
+`capture/` is done and tested: it keeps every camera on the best stream. The AI parts come next (see `../PLAN.md`, step 2).
 
 | File | Job |
 | --- | --- |
-| `video/connection.py` | One connection to one stream, as a process of its own. No AI. |
-| `video/buffer.py` | Shared memory for the pictures. Nobody waits for anybody. |
-| `video/process.py` | Starts and ends a connection process, also a frozen one. |
-| `video/policy.py` | The rules: when to retry, when to use the sub-stream, when to go back to main. |
-| `video/camera.py` | All cameras together: newest picture, health and list of drops. |
+| `capture/connection.py` | One connection to one stream, as a process of its own. No AI. |
+| `capture/buffer.py` | Shared memory for the pictures. Nobody waits for anybody. |
+| `capture/process.py` | Starts and ends a connection process, also a frozen one. |
+| `capture/policy.py` | The rules: when to retry, when to use the sub-stream, when to go back to main. |
+| `capture/camera.py` | All cameras together: newest picture, health and list of drops. |
 
 A camera normally has one process. During an outage it has two for a moment: the one shown and the one being tried.
 The password goes to the process through its input, never through a command line, a file or a log.
