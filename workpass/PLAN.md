@@ -1,6 +1,6 @@
 # NetraIQ WorkPass 2: plan
 
-Status: proposed on 1 Jan 2027, waiting for approval. No new app code is written yet.
+Status: approved on 1 Jan 2027. Video part of step 1 is done; the core service is next.
 
 Goal: the same functions as today (dept43), with new code underneath that is lighter, steadier and easier to change.
 
