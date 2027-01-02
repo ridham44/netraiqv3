@@ -20,7 +20,7 @@ export function App() {
   const check = () => call("GET", "/api/lock").then((x) => { setLock(x); setLost(""); }, (e) => setLost(e.message));
   useEffect(() => { void check(); return listen((e) => { if (e.topic === "lock") void check(); }); }, []);
   useEffect(() => { connect(lock?.locked === false); return () => connect(false); }, [lock?.locked]);
-  return <>{lost && !lock ? <div className="alone"><h1>NetraIQ WorkPass</h1><p>{t(lost)}</p><Button kind="main" onClick={check}>{t("Try again")}</Button></div> : !lock ? null : lock.locked ? <Locked open={check} /> : <Inside hasPin={lock.has_pin} relock={check} />}<Messages /></>;
+  return <>{lost && !lock ? <div className="alone"><h1>NetraIQ WorkPass</h1><p>{t(lost)}</p><Button kind="main" onClick={check}>{t("Try again")}</Button></div> : !lock ? null : lock.locked ? <Locked open={check} /> : <Inside relock={check} />}<Messages /></>;
 }
 function Locked({ open }: { open: () => void }) {
   const [pin, set] = useState(""), [wrong, setWrong] = useState("");
@@ -28,7 +28,7 @@ function Locked({ open }: { open: () => void }) {
   return <form className="alone" onSubmit={(e) => { e.preventDefault(); void go(); }}><img src="/icon.svg" alt="" width={56} /><h1>{t("WorkPass is locked")}</h1><p className="dim">{t("Counting goes on.")}</p><input type="password" inputMode="numeric" autoFocus autoComplete="off" aria-label={t("PIN")} placeholder={t("PIN")} value={pin} onChange={(e) => set(e.target.value)} />{wrong && <p className="warn" role="alert">{t(wrong)}</p>}<button className="btn main" disabled={!pin}>{t("Open")}</button></form>;
 }
 
-function Inside({ hasPin, relock }: { hasPin: boolean; relock: () => void }) {
+function Inside({ relock }: { relock: () => void }) {
   const settings = useData<Settings>("/api/settings", "settings"), setup = useData<Setup>("/api/cameras", "cameras"), staff = useData<Person[]>("/api/staff", "staff"), health = useData<Health>("/api/health", "health"), [page, setPage] = useState("doors"), [skip, setSkip] = useState(false), s = settings.data;
   useEffect(() => { if (s) { setLanguage(s.language); look(s.theme); } }, [s]);
   useEffect(() => { document.querySelector("main")?.scrollTo(0, 0); }, [page]);
@@ -39,7 +39,7 @@ function Inside({ hasPin, relock }: { hasPin: boolean; relock: () => void }) {
   return <div className="app"><nav aria-label={t("Pages")}>
     <p className="brand"><img src="/icon.svg" alt="" width={30} /><span>NetraIQ<strong>WorkPass</strong></span></p>
     {PAGES.map(([id, name, icon]) => <button type="button" key={id} aria-current={page === id ? "page" : undefined} onClick={() => setPage(id)}><Icon n={icon} /><span>{t(name)}</span>{id === "health" && bad.length > 0 && <i className="dot" title={t("A camera has no picture")} />}</button>)}
-    <span className="gap" />{(hasPin || s.has_pin) && <button type="button" onClick={() => call("POST", "/api/lock").then(relock)}><Icon n="lock" /><span>{t("Lock")}</span></button>}
+    <span className="gap" />{s.has_pin && <button type="button" onClick={() => call("POST", "/api/lock").then(relock)}><Icon n="lock" /><span>{t("Lock")}</span></button>}
   </nav><main>
     {!s.watching && <p className="banner"><Icon n="pause" />{t("The cameras are paused. Nobody is being counted.")}<Button icon="play" onClick={async () => { await call("PATCH", "/api/settings", { watching: true }); }}>{t("Start watching")}</Button></p>}
     {s.watching && bad.length > 0 && page !== "health" && <p className="banner bad"><Icon n="warn" />{t("{name} has no picture since {time}. Nobody is counted there.", { name: bad.map((c) => c.name).join(", "), time: clock(bad[0].last_picture) })}<Button onClick={() => setPage("health")}>{t("Look")}</Button></p>}

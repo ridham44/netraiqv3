@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Context } from "./context.ts";
 import type { Services } from "./server.ts";
@@ -49,7 +50,9 @@ export class Vision {
     this.#run();
   }
   #run() {
-    const l = this.#launch, p = this.#child = spawn(l.command, l.args, { windowsHide: true, stdio: "pipe" });
+    const l = this.#launch;
+    mkdirSync(l.cache, { recursive: true });
+    const p = this.#child = spawn(l.command, l.args, { windowsHide: true, stdio: "pipe", cwd: l.cache });       // the graphics driver drops its notes into the working folder
     this.#started = Date.now();
     this.#staff = true;
     p.stdin.on("error", () => { /* it ended; "exit" below deals with it */ });
@@ -144,7 +147,7 @@ export class Vision {
     if (!this.#child) fail("The camera service is starting. Try again in a moment.", 503);
     const n = this.#next++;
     const jpeg = await new Promise<string | null>((done) => {
-      const t = setTimeout(() => done(null), 25_000);
+      const t = setTimeout(() => done(null), 12_000);
       this.#stills.set(n, (j) => { clearTimeout(t); done(j); });
       this.#send({ still: n, camera });
     });
@@ -153,15 +156,15 @@ export class Vision {
     return Buffer.from(jpeg, "base64");
   }
 
-  /** Lets it save what was counted; ends it after 8 s at the latest. */
+  /** Lets it save what was counted; ends it after 8 s at the latest, and at once while it is still starting: it has counted nothing yet. */
   async stop() {
     this.#unlisten?.();
     this.#unlisten = null;
     clearTimeout(this.#timer); clearTimeout(this.#again);
-    const p = this.#child;
+    const p = this.#child, counting = !!this.ready;
     this.#child = null;
     if (!p) return;
-    const ended = new Promise<void>((ok) => p.once("close", () => ok())), t = setTimeout(() => p.kill(), 8000);
+    const ended = new Promise<void>((ok) => p.once("close", () => ok())), t = setTimeout(() => p.kill(), counting ? 8000 : 0);
     p.stdin.end(`${JSON.stringify({ stop: true })}\n`);
     await ended;
     clearTimeout(t);

@@ -13,7 +13,7 @@ const until = async (ok: () => unknown, what: string) => { for (let i = 0; i < 2
 function start(now?: string) {
   const t = setup(now), log: string[] = [], told: any[] = [];
   t.c.listen((e) => told.push(e));
-  const v = new Vision(t.c, t.s, { command: process.execPath, args: ["--no-warnings", path.join(import.meta.dirname, "fake-vision.ts")], models: "m", cache: "c" }, (l) => log.push(l));
+  const v = new Vision(t.c, t.s, { command: process.execPath, args: ["--no-warnings", path.join(import.meta.dirname, "fake-vision.ts")], models: "m", cache: path.join(t.c.photos, "..", "ai-cache") }, (l) => log.push(l));
   return { ...t, v, log, told, sets: () => log.filter((l) => l.startsWith("set ")).map((l) => JSON.parse(l.slice(4))) };
 }
 

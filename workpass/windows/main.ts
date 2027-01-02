@@ -67,7 +67,7 @@ function startCore() {
     setTimeout(startCore, code === 0 ? 0 : Math.min(30_000, 1000 * 2 ** fails));
   });
   p.postMessage({ start: { dir: path.join(HOME, "data"), key: key(), screens: path.join(HERE, "screens"),
-    launch: { command: PYTHON, args: ["-B", path.join(PARTS, "vision", "service.py")], models: path.join(PARTS, "models"), cache: path.join(HOME, "cache") } } });
+    launch: { command: PYTHON, args: ["-B", path.join(PARTS, "vision", "service.py")], models: path.join(PARTS, "models"), cache: path.join(HOME, "ai-cache") } } });
 }
 const put = (b: object) => fetch(`http://127.0.0.1:${at!.port}/api/settings`, { method: "PATCH", headers: { authorization: `Bearer ${at!.token}` }, body: JSON.stringify(b) }).catch(log);
 
@@ -117,9 +117,10 @@ const jobs: Record<string, (a?: any) => unknown> = {
   openFolder: (which) => { void shell.openPath(which === "logs" ? LOGS : path.join(HOME, "data")); },
 };
 
-if (!app.requestSingleInstanceLock()) app.quit();
+const bye = process.argv.includes("--quit");                                                  // from the installer: the running app stops in good order
+if (!app.requestSingleInstanceLock() || bye) app.exit();
 else {
-  app.on("second-instance", open);
+  app.on("second-instance", (_e, args) => { if (args.includes("--quit")) { quitting = true; app.quit(); } else open(); });
   app.on("window-all-closed", () => { if (!settings.tray) { quitting = true; app.quit(); } });
   let stopped = false;
   app.on("before-quit", (e) => {

@@ -35,13 +35,12 @@ export async function call<T = any>(method: string, url: string, body?: object):
 }
 export const q = (o: Record<string, string | number | null | undefined>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)])).toString();
 
-let source: EventSource | null = null;
+let source: EventSource | null = null, lost = false;
 /** The core tells when something changed; the screens never ask again and again. */
 export function connect(on: boolean) {
   source?.close(); source = null;
   if (!on) return;
   const s = source = new EventSource(`/api/events?k=${token}`);
-  let lost = false;
   s.onmessage = (e) => tell(JSON.parse(e.data));
   s.onopen = () => { if (lost) tell({ topic: "*" }); lost = false; };                        // something may have been missed
   s.onerror = () => { lost = true; if (s.readyState === EventSource.CLOSED && source === s) setTimeout(() => source === s && connect(true), 2000); };

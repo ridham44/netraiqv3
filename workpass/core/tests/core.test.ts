@@ -118,6 +118,15 @@ test("faces of one person are grouped, and removed with their files", () => {
   t.end();
 });
 
+test("the screens hear that a PIN was set or removed", () => {
+  const t = setup(), heard: string[] = [];
+  t.c.listen((e) => heard.push(e.topic));
+  t.s.settings.setPin("1234", null);
+  t.s.settings.setPin(null, "1234");
+  assert.deepEqual(heard, ["settings", "settings"]);
+  t.end();
+});
+
 test("PIN: five wrong tries, then a minute of rest, everywhere", () => {
   const t = setup();
   t.s.settings.setPin("1234", null);

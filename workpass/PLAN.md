@@ -1,7 +1,8 @@
 # NetraIQ WorkPass 2: plan
 
 Status: approved on 1 Jan 2027. Done: video part, AI service, database, staff, entries, reports, data import, recorder search,
-backup, camera health, and the link between vision and core. Next: PDF and CSV, then the screens (step 4).
+backup, camera health, the link between vision and core, the screens, and the Windows app with its installer (2 Jan 2027).
+Next: PDF and CSV, a test with real cameras, then the trial beside the old app (step 6).
 
 Goal: the same functions as today (dept43), with new code underneath that is lighter, steadier and easier to change.
 
@@ -110,3 +111,11 @@ Still open in step 2:
 - One or two right names fewer than dept44: borderline faces. Change the limits only together with a test against strangers.
 - Not tested with a real camera yet, nor the memory target (the test played its videos inside the service).
 - On the sub-stream, entry photos are as coarse as that stream; the first WorkPass could ask the recorder for a sharp one.
+
+## Windows app: how to build
+
+1. `node windows/build.mjs --electron <dir> --python <dir> --models <dir> --out <empty dir>` (`--only-app` refreshes the code in an existing folder).
+2. `makensis /DSTAGE=<that dir> /DOUT=<exe> /DVERSION=2.0.0 windows/installer.nsi`
+
+It installs as "NetraIQ WorkPass 2", beside the first WorkPass, and holds no camera password. Cameras and staff are copied from
+the first WorkPass at the first start, when the user asks for it.

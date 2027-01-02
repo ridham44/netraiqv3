@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { call, liveUrl, stillUrl } from "./api.ts";
 import { t } from "./text.ts";
 import type { Camera, Line, Point } from "./types.ts";
@@ -6,23 +6,24 @@ import { ask, Button, Choice, Dialog, Icon, say } from "./ui.tsx";
 
 /** Picture of a camera: live (one open connection) or a fresh still every few seconds. */
 export function Picture({ id, live, every = 3, size }: { id: string; live?: boolean; every?: number; size?: (w: number, h: number) => void }) {
-  const [src, set] = useState<string | null>(null), [bad, setBad] = useState(false), img = useRef<HTMLImageElement>(null);
+  const [src, set] = useState<string | null>(null), [bad, setBad] = useState(false), [turn, setTurn] = useState(0);
+  // ends the live connection at once when the picture goes away; a browser would keep it open, and has only a few
+  const closing = useCallback((el: HTMLImageElement | null) => { if (el) return () => { el.src = "data:,"; }; }, []);
   useEffect(() => {
-    let over = false, n = Date.now(), timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false, n = Date.now(), asked: HTMLImageElement | undefined, timer: ReturnType<typeof setTimeout> | undefined;
     setBad(false); set(null);
     const next = () => {                                       // the shown picture stays until the new one has arrived
       if (document.hidden) { timer = setTimeout(next, 1000); return; }
-      const i = new Image(), url = stillUrl(id, ++n);
+      const i = asked = new Image(), url = stillUrl(id, ++n);
       i.onload = () => { if (over) return; set(i.src); setBad(false); size?.(i.naturalWidth, i.naturalHeight); if (live) set(liveUrl(id, n)); else timer = setTimeout(next, every * 1000); };
       i.onerror = () => { if (over) return; setBad(true); timer = setTimeout(next, 5000); };
       i.src = url;
     };
     next();
-    const el = img;
-    return () => { over = true; clearTimeout(timer); if (el.current) el.current.src = ""; };                 // ends the live connection at once
-  }, [id, live]);
+    return () => { over = true; clearTimeout(timer); if (asked) asked.src = "data:,"; };
+  }, [id, live, turn]);
   return <div className="picture">
-    {src && <img ref={img} src={src} alt="" onError={() => setBad(true)} />}
+    {src && <img ref={closing} src={src} alt="" onError={() => { setBad(true); setTurn((n) => n + 1); }} />}
     {(bad || !src) && <p className="nopic"><Icon n="camera" size={22} />{bad ? t("No picture from this camera right now.") : t("Opening the camera…")}</p>}
   </div>;
 }

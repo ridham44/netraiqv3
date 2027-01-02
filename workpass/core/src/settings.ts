@@ -71,9 +71,10 @@ export class SettingsStore {
   lock() { this.locked = this.hasPin; return this.locked; }
   setPin(pin: unknown, current: unknown) {
     this.#check(current, "The current PIN is wrong.");
-    if (pin === null || pin === "") { this.put("pin", null); this.locked = false; return; }
+    if (pin === null || pin === "") { this.put("pin", null); this.locked = false; this.#c.changed("settings"); return; }
     if (!/^\d{4,8}$/.test(String(pin))) fail("PIN: 4 to 8 digits.");
     const salt = randomBytes(16).toString("hex");
     this.put("pin", `${salt}:${scryptSync(String(pin), salt, 32).toString("hex")}`);
+    this.#c.changed("settings");
   }
 }
