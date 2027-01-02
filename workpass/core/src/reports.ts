@@ -1,7 +1,7 @@
 import type { Context } from "./context.ts";
 import { dayOf, fail, isDay, msOf, timeOf } from "./util.ts";
 
-/** Pure report rules: entries in, visits and sums out. Same results as the first WorkPass. */
+/** Pure report rules: entries in, visits and sums out. Same results as the first WorkPass, except that a visit without a seen exit no longer counts as 0 minutes in the averages. */
 export interface Entry { at: string; day: string; dir: "in" | "out"; dept_id: string; who: string | null; name: string | null }
 export interface Visit { dept_id: string; day: string; in: string | null; out: string | null; how: string; dept: string; minutes: number | null }
 type Names = Record<string, string>;
@@ -37,11 +37,13 @@ export function visits(list: Entry[], depts: Names, now: Date): Visit[] {
   return out;
 }
 
+/** Left, or seen at another department: only then is the time spent known. */
+const timedVisit = (v: Visit) => !!(v.in && v.out && (v.how === "left" || v.how.startsWith("auto-exit")));
 const sawExit = (v: Visit) => v.out && (v.how === "left" || v.how === "entry not seen");
 /** Averages over the days a person came. */
 export function dayStats(vs: Visit[]) {
   const days = [...Map.groupBy(vs, (v) => v.day).values()].map((d) => {
-    const timed = d.filter((v) => v.in && v.out && (v.how === "left" || v.how.startsWith("auto-exit")));
+    const timed = d.filter(timedVisit);
     return { in: d.reduce<string | null>((a, v) => earlier(a, v.in), null), out: d.some((v) => v.how === "inside now") ? null : d.reduce<string | null>((a, v) => (sawExit(v) ? later(a, v.out) : a), null),
       min: timed.length ? timed.reduce((a, v) => a + v.minutes!, 0) : null };
   });
@@ -68,7 +70,7 @@ export function overview(ev: Entry[], depts: Names, now: Date) {
   for (const [who, list] of known) for (const v of visits(list, depts, now)) {
     const r = row(v.dept_id);
     r.visits++; r.people.add(who);
-    if (v.in && v.out) { r.minutes += v.minutes!; r.timed++; }
+    if (timedVisit(v)) { r.minutes += v.minutes!; r.timed++; }
     if (v.how === "inside now") r.inside++;
   }
   const departments = [...rows.values()].map(({ timed, people: p, ...r }) => ({ ...r, people: p.size, avg: timed ? Math.round(r.minutes / timed) : null, busiest: busiest(r.hours) })).sort((a, b) => b.visits - a.visits);
@@ -84,7 +86,7 @@ export function department(all: Entry[], depts: Names, dept: string, from: strin
   for (const [who, list] of people(all)) {                // all departments: being seen elsewhere ends a visit here
     const vs = visits(list, depts, now).filter((v) => v.dept_id === dept), name = list.at(-1)!.name!;
     if (!vs.length) continue;
-    const done = vs.filter((v) => v.in && v.out), min = done.reduce((a, v) => a + v.minutes!, 0);
+    const done = vs.filter(timedVisit), min = done.reduce((a, v) => a + v.minutes!, 0);
     count += vs.length; minutes += min; timed += done.length;
     for (const v of vs) if (v.how === "inside now") inside.push({ who, name, in: v.in!, minutes: v.minutes! });
     rows.push({ who, name, visits: vs.length, minutes: min, first_in: vs.reduce<string | null>((a, v) => earlier(a, v.in), null),

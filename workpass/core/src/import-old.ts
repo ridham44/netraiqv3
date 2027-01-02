@@ -25,7 +25,7 @@ export function importOld(c: Context, oldDir: string, reveal: (sealed: Uint8Arra
 
     db.tx(() => {
       for (const [k, v] of Object.entries({ stream: settings.stream, tray: settings.keep_in_tray, office: settings.office, pin: settings.pin_hash }))
-        if (v != null) db.run("insert into settings (key, value) values (?, ?)", k, JSON.stringify(v));
+        if (v != null) db.run("insert or replace into settings (key, value) values (?, ?)", k, JSON.stringify(v));
       for (const h of rows("hubs")) db.insert("recorders", { id: h.id, name: h.name, brand: ["dahua", "hikvision"].includes(h.brand) ? h.brand : "generic", host: h.host, https: h.https, http_port: h.http_port, rtsp_port: h.rtsp_port,
         username: h.username, secret: seal(h.password_enc), channels: h.channels, video_pattern: h.rtsp_template, picture_pattern: h.snapshot_template, created_at: local(h.created_at) });
       const depts = rows("departments");

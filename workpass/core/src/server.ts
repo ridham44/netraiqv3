@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, statfsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { extname, resolve, sep } from "node:path";
 import { makeBackup } from "./backup.ts";
 import { Cameras } from "./cameras.ts";
 import type { Context } from "./context.ts";
@@ -42,7 +43,7 @@ function routes(c: Context, s: Services, v: Vision | null): Record<string, (x: C
 
     "POST /api/recorders/find": async ({ b }) => ({ channels: await s.cameras.find(b) }),
 
-    "GET /api/health": () => v?.health() ?? { running: false, cameras: [] },
+    "GET /api/health": () => ({ ...(v?.health() ?? { running: false, cameras: [] }), disk_free: free(c.dir) }),
     "GET /api/health/:id": ({ id }) => v?.events(id) ?? [],
     "POST /api/backup": async ({ b }) => ({ folder: await makeBackup(c, text(b.folder, 500) || fail("Choose a folder.")) }),
 
@@ -66,10 +67,12 @@ function routes(c: Context, s: Services, v: Vision | null): Record<string, (x: C
     "GET /api/passes": ({ q }) => s.passes.list({ ...q, limit: Number(q.limit) }),
     "GET /api/search": ({ q }) => s.passes.search({ text: q.text, from: q.from, to: q.to, limit: Number(q.limit) }),
     "GET /api/counts": ({ q }) => s.passes.counts(isDay(q.day) ? q.day : dayOf(c.now()), q),
+    "GET /api/counts/cameras": ({ q }) => s.passes.perCamera(isDay(q.day) ? q.day : dayOf(c.now())),
     "POST /api/passes/remove": ({ b }) => ({ removed: s.passes.remove(ids(b)) }),
     "POST /api/passes/:id/check": ({ id, b }) => s.passes.check(id, b),
     "POST /api/passes/:id/confirm": ({ id, b }) => s.passes.confirm(id, b),
     "POST /api/passes/:id/direction": ({ id, b }) => s.passes.turn(id, b.dir),
+    "GET /api/passes/:id/faces": ({ id }) => s.passes.faces(id),
     "GET /api/passes/:id/history": ({ id }) => s.passes.history(id),
 
     "GET /api/faces": () => s.faces.groups(),
@@ -84,6 +87,10 @@ function routes(c: Context, s: Services, v: Vision | null): Record<string, (x: C
 
 const OPEN = new Set(["GET /api/lock", "POST /api/unlock"]);       // the only calls that work while locked
 const MAX_BODY = 40e6;
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
+const ONLY_HERE = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** Free bytes on the disk with the data. */
+function free(dir: string) { try { const d = statfsSync(dir); return d.bavail * d.bsize; } catch { return null; } }
 
 async function body(req: IncomingMessage): Promise<Body> {
   const parts: Buffer[] = [];
@@ -98,7 +105,7 @@ async function body(req: IncomingMessage): Promise<Body> {
 }
 
 /** HTTP for the screens. Only this PC by default, and only with the token made at every start. */
-export function serve(c: Context, s: Services, token: string, { port = 0, host = "127.0.0.1", log = console.error, vision = null as Vision | null } = {}) {
+export function serve(c: Context, s: Services, token: string, { port = 0, host = "127.0.0.1", log = console.error, vision = null as Vision | null, screens = "" } = {}) {
   const table = Object.entries(routes(c, s, vision)).map(([spec, run]) => {
     const [method, p] = spec.split(" ");
     return { spec, method, re: new RegExp(`^${p.replace(":id", "([^/]+)")}$`), run };
@@ -117,6 +124,12 @@ export function serve(c: Context, s: Services, token: string, { port = 0, host =
   const server = createServer(async (req, res) => {
     try {
       const u = new URL(req.url ?? "/", "http://x"), path = u.pathname;
+      if (screens && req.method === "GET" && !/^\/(api|photos|live|still)\//.test(path)) {         // the program itself is no secret; the data behind it needs the token
+        const f = resolve(screens, `.${path === "/" ? "/index.html" : decodeURIComponent(path)}`), type = TYPES[extname(f)];
+        if (!type || !f.startsWith(resolve(screens) + sep) || !statSync(f, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
+        res.writeHead(200, { "content-type": type, "cache-control": "no-cache", "content-security-policy": ONLY_HERE, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+        return void createReadStream(f).on("error", () => res.destroy()).pipe(res);
+      }
       if (!allowed(req, u)) return send(res, 401, { error: "no access" });
       const hit = table.find((r) => r.method === req.method && r.re.test(path));
       if (s.settings.locked && !(hit && OPEN.has(hit.spec))) return send(res, 423, { error: "locked" });

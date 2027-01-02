@@ -4,14 +4,16 @@ import { fail, whole, type Body } from "./util.ts";
 
 export interface Settings {
   language: "en" | "gu";
+  theme: "auto" | "light" | "dark";
   stream: "main" | "sub";
   tray: boolean;
+  watching: boolean;                              // false: cameras paused, for example while the first WorkPass still runs
   office: { from: string; to: string; days: string[] };
   keep_photos_days: number;                       // 0 = for ever
   camera_alert_s: number;                         // tell when a camera is without a picture this long
 }
 export const DEFAULTS: Settings = {
-  language: "en", stream: "main", tray: false,
+  language: "en", theme: "auto", stream: "main", tray: true, watching: true,
   office: { from: "09:00", to: "19:00", days: ["mon", "tue", "wed", "thu", "fri", "sat"] },
   keep_photos_days: 0, camera_alert_s: 120,
 };
@@ -36,7 +38,9 @@ export class SettingsStore {
   change(b: Body) {
     const s: Partial<Settings> = {};
     if (b.language !== undefined) s.language = b.language === "gu" ? "gu" : "en";
+    if (b.theme !== undefined) s.theme = b.theme === "light" || b.theme === "dark" ? b.theme : "auto";
     if (b.stream !== undefined) s.stream = b.stream === "sub" ? "sub" : "main";
+    if (b.watching !== undefined) s.watching = b.watching === true;
     if (b.tray !== undefined) s.tray = b.tray === true;
     if (b.keep_photos_days !== undefined) s.keep_photos_days = whole(b.keep_photos_days, 0, 3650, "Days to keep photos");
     if (b.camera_alert_s !== undefined) s.camera_alert_s = whole(b.camera_alert_s, 30, 86400, "Seconds before a camera alert");

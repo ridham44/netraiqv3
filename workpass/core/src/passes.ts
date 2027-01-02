@@ -99,6 +99,27 @@ export class Passes {
     if (n) this.#c.changed("passes");
     return n;
   }
+  /** Camera faces of the person of this entry, for "Yes, correct" and for a new person. */
+  faces(id: string) {
+    const p = this.#c.db.one("select camera_id, track, at from passes where id = ?", id) ?? fail("not found", 404), photos: string[] = [];
+    let guess: string | null = null;
+    if (p.track !== null) for (const f of this.#c.db.all("select photos, name, at from faces where camera_id = ? and track = ? order by at desc", p.camera_id, p.track)) {
+      if (Math.abs(msOf(f.at) - msOf(p.at)) > 3_600_000) continue;
+      photos.push(...JSON.parse(f.photos));
+      guess ??= f.name;
+    }
+    return { photos: photos.slice(0, 8), guess };
+  }
+  /** In and out of every camera on a day, for the camera grid. */
+  perCamera(day: string) {
+    const by: Record<string, { in: number; out: number; last: string }> = {};
+    for (const r of this.#c.db.all("select camera_id, dir, count(*) n, max(at) last from passes where day = ? and dir <> 'seen' group by 1, 2", day)) {
+      const x = (by[r.camera_id] ??= { in: 0, out: 0, last: "" });
+      x[r.dir as "in" | "out"] = r.n;
+      if (r.last > x.last) x.last = r.last;
+    }
+    return by;
+  }
   /** Counts of a day per hour and door, for the counter and the camera grid. */
   counts(day: string, by: { camera?: string; dept?: string } = {}) {
     const hours = Array.from({ length: 24 }, (_, h) => ({ h, in: 0, out: 0, staff_in: 0, staff_out: 0 }));

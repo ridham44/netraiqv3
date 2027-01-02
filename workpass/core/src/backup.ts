@@ -1,4 +1,5 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cp } from "node:fs/promises";
 import path from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import type { Context } from "./context.ts";
@@ -14,7 +15,7 @@ export async function makeBackup(c: Context, to: string): Promise<string> {
   if (existsSync(dest)) fail("There is already a backup of this second.", 409);
   mkdirSync(dest);
   await backup(c.db.raw, path.join(dest, "workpass.db"));
-  cpSync(c.photos, path.join(dest, "photos"), { recursive: true });
+  await cp(c.photos, path.join(dest, "photos"), { recursive: true });                       // not at once: entries keep coming in
   writeFileSync(path.join(dest, "backup.json"), JSON.stringify({ app: APP, at }));          // last: marks a complete backup
   return dest;
 }

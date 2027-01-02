@@ -76,7 +76,7 @@ export class Vision {
 
   /** All switched-on cameras, and the staff when they changed. */
   #tell() {
-    const cameras = this.#s.cameras.list().filter((c) => c.enabled).map((c) => {
+    const cameras = (this.#s.settings.all.watching ? this.#s.cameras.list() : []).filter((c) => c.enabled).map((c) => {
       const a = this.#s.cameras.source(c.id), full = (u: string | null) => (u ? withPassword(u, a.username, a.password) : null);
       return { id: c.id, url: a.device ?? full(a.video), sub: full(a.sub), ai: c.ai, door: c.door, lines: c.lines };
     });
