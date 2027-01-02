@@ -113,7 +113,7 @@ const jobs: Record<string, (a?: any) => unknown> = {
   oldData: async () => ({ there: fs.existsSync(path.join(OLD, "netraiq.db")), running: await running() }),
   importOld: async () => { if (await running()) await put({ watching: false }); return ask({ do: "import", from: OLD, key: await oldKey() }); },
   restore: (from) => ask({ do: "restore", from: String(from) }),
-  autostart: (on) => { if (typeof on === "boolean" && !trial) app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: START, name: NAME }); return app.getLoginItemSettings({ path: process.execPath, args: START }).openAtLogin; },
+  autostart: (on) => { if (typeof on === "boolean" && !trial) app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: START, name: NAME }); return app.getLoginItemSettings().launchItems.some((i) => i.name === NAME && i.enabled); },
   openFolder: (which) => { void shell.openPath(which === "logs" ? LOGS : path.join(HOME, "data")); },
 };
 
